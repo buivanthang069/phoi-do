@@ -173,3 +173,5 @@ pre.prompt { white-space: pre-wrap; font: .85rem/1.5 system-ui, -apple-system, "
 .real-prev { display: flex; gap: 8px; }
 .real-prev img { flex: 1; min-width: 0; max-height: 260px; object-fit: contain; background: #fff; border-radius: 10px; }
 .sheet details { margin-top: 14px; }
+
+.advice p { margin: 4px 0 10px; line-height: 1.6; }

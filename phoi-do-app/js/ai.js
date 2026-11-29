@@ -24,3 +24,22 @@ export async function aiTag(dataUrl, key, model = 'gemini-2.5-flash') {
   const text = j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '{}';
   return JSON.parse(text.replace(/```json|```/g, ''));
 }
+
+// Lời khuyên mỗi ngày: nhận xét bộ đồ đã chọn theo thời tiết (văn bản thường, tiếng Việt)
+export async function dailyAdvice(key, model, info) {
+  const prompt = [
+    'Bạn là stylist trẻ trung, nói tiếng Việt tự nhiên, thân thiện. Xưng "mình", gọi "bạn".',
+    `Thời tiết hôm nay: ${info.weather}. Dịp đi: ${info.occasion}.`,
+    `Bộ đồ đã chọn: ${info.outfit}.`,
+    'Viết tối đa 3 câu ngắn: (1) bộ này có hợp thời tiết không, (2) 1 mẹo phối cho trẻ trung hơn (phụ kiện, cách xắn tay, màu giày…), (3) nếu cần thì nên khoác thêm hoặc bỏ món gì. Chỉ viết văn bản thường, không markdown, không gạch đầu dòng.',
+  ].join('\n');
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-2.5-flash'}:generateContent?key=${encodeURIComponent(key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 1000 } }),
+  });
+  if (!r.ok) throw new Error('Gemini lỗi ' + r.status);
+  const j = await r.json();
+  const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+  if (!text) throw new Error('Gemini không trả lời');
+  return text;
+}

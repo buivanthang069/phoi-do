@@ -4,7 +4,7 @@ import { searchCity, forecast, climate } from './weather.js';
 import { generate, evaluate, planWeek, slim, hydrate, shoppingSuggestions, pieces, itemLabel, fOf, wOf, outfitKey } from './engine.js';
 import { fileToImage, toCanvas, canvasToData, removeBackgroundAI, removeBackgroundSimple, dominantColor, placeholderSVG, loadImage, trim } from './imaging.js';
 import { renderTryOn, SKINS, HAIRS } from './avatar.js';
-import { aiTag } from './ai.js';
+import { aiTag, dailyAdvice } from './ai.js';
 import { prepare, generateWithGemini, generateWithCloudflare } from './realphoto.js';
 
 // ================= TRẠNG THÁI =================
@@ -22,11 +22,12 @@ const S = {
   results: null,
   tryon: {},      // bộ đang mặc thử {top, bottom, ...}
   looks: {},      // ảnh thật (AI) đã lưu cho từng bộ
+  advice: null,   // lời khuyên Gemini đã lấy hôm nay
   tryonSel: null,
   closetFilter: 'all',
   history: [],
 };
-const DEFAULT_PROFILE = { name: '', styles: [], bodyShape: '', undertone: '', height: '', occasions: ['hoc', 'choi'], weekdayOcc: 'hoc', skin: SKINS[1], hair: HAIRS[0], hairStyle: 'long', avatarMode: 'draw', avatarPhoto: null };
+const DEFAULT_PROFILE = { name: '', styles: ['korean', 'street', 'feminine'], bodyShape: '', undertone: '', height: '', occasions: ['hoc', 'choi'], weekdayOcc: 'hoc', skin: SKINS[1], hair: HAIRS[0], hairStyle: 'long', avatarMode: 'draw', avatarPhoto: null };
 const DEFAULT_SETTINGS = { location: { name: 'Hà Nội', label: 'Hà Nội, Việt Nam', lat: 21.0245, lon: 105.8412 }, weekendLocation: null, aiKey: '', aiModel: 'gemini-2.5-flash' };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -42,6 +43,7 @@ async function init() {
   S.plan = (await db.get('plan')) || null;
   S.history = (await db.get('history')) || [];
   try { for (const l of (await db.allLooks()) || []) S.looks[l.key] = l; } catch {}
+  S.advice = (await db.get('advice')) || null;
   S.occ = defaultOcc(new Date());
   bindNav();
   render();
@@ -89,6 +91,34 @@ function toast(msg, ms = 2600) {
 
 // ================= THÀNH PHẦN DÙNG CHUNG =================
 const thumb = (it, cls = '') => `<div class="thumb ${cls}" title="${esc(itemLabel(it))}"><img src="${it.image}" alt="${esc(itemLabel(it))}" loading="lazy"></div>`;
+
+// ===== Lời khuyên hôm nay (Gemini) =====
+const adviceKeyOf = o => ymd(new Date()) + '|' + S.occ + '|' + S.dayOffset + '|' + o.key;
+function adviceBlock() {
+  if (!S.settings.aiKey) return '';
+  const o = S.results?.list?.[0]; if (!o) return '';
+  const k = adviceKeyOf(o);
+  const cur = S.advice && S.advice.k === k ? S.advice.text : '';
+  return `<section class="card advice"><h3>💬 Lời khuyên hôm nay <small>(Gemini)</small></h3>
+    ${cur ? `<p>${esc(cur)}</p>` : '<p class="muted small">Gemini sẽ nhận xét bộ đồ đứng đầu theo thời tiết hôm nay.</p>'}
+    <button class="btn sm" data-act="advice">${cur ? '🔄 Hỏi lại' : '✨ Lấy lời khuyên'}</button></section>`;
+}
+async function getAdvice() {
+  const o = S.results?.list?.[0]; if (!o) return;
+  const d = new Date(); d.setDate(d.getDate() + S.dayOffset);
+  const fc = dayFc(d);
+  const btn = document.querySelector('[data-act=advice]');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Đang hỏi Gemini…'; }
+  try {
+    const text = await dailyAdvice(S.settings.aiKey, S.settings.aiModel, {
+      weather: fc ? `${fc.tmin}–${fc.tmax}°C, ${fc.desc.toLowerCase()}${fc.rain >= 40 ? `, khả năng mưa ${fc.rain}%` : ''}` : 'chưa rõ',
+      occasion: occById(S.occ).name.toLowerCase(),
+      outfit: pieces(o).map(p => itemLabel(p)).join(', '),
+    });
+    S.advice = { k: adviceKeyOf(o), text }; await db.set('advice', S.advice);
+  } catch (e) { toast('Gemini lỗi: ' + e.message.slice(0, 90), 4000); }
+  render();
+}
 
 // ===== Lookbook: ảnh thật đã tạo cho từng bộ =====
 const lookKey = o => ['top', 'bottom', 'dress', 'outer', 'shoes'].filter(k => o[k]).map(k => o[k].id).sort().join('|');
@@ -171,7 +201,7 @@ function viewOutfit() {
       : `<button class="btn ghost wide" data-act="anchor-pick">📌 Chọn 1 món trong tủ</button>`}
     <button class="btn primary wide big" data-act="go">✨ Phối đồ cho mình</button>
   </section>
-  <div id="results">${S.results ? resultsHtml() : ''}</div>`}`;
+  <div id="results">${S.results ? adviceBlock() + resultsHtml() : ''}</div>`}`;
 }
 
 function currentCtx() {
@@ -800,6 +830,7 @@ async function onClick(e) {
     }
     case 'twear': wear(S.items.find(i => i.id === b.dataset.id)); break;
     case 'tsel': S.tryonSel = b.dataset.id; render(); break;
+    case 'advice': getAdvice(); break;
     case 'real-res': openReal(S.results.list[+b.dataset.i], occById(S.occ).name); break;
     case 'real-tryon': openReal({ ...S.tryon }, occById(S.occ).name); break;
     case 'day-real': { const d = S.plan.days[+b.dataset.i]; const o = hydrate(d.outfit, S.items); if (o) openReal(o, occById(d.occasion).name, new Date(d.date + 'T00:00')); break; }

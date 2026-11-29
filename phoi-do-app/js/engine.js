@@ -163,6 +163,15 @@ export function evaluate(o, ctx) {
   const hitGoal = [...new Set(itemStyles.filter(s => goal.includes(s)))];
   const hitOcc = [...new Set(itemStyles.filter(s => occ.styles.includes(s)))];
   let sScore = 0.45 + Math.min(0.35, hitGoal.length * 0.18) + Math.min(0.2, hitOcc.length * 0.1);
+  // Gu trẻ trung: thưởng món đang hợp xu hướng, bớt món "đứng tuổi" khi đi học, đi chơi, hẹn hò
+  const YOUNG = { crop: 0.12, babytee: 0.12, pleated: 0.1, miniskirt: 0.1, sneaker: 0.12, hoodie: 0.1, zipup: 0.1, denimjk: 0.08, boots: 0.08, tote: 0.08, crossbody: 0.08, cap: 0.08, jogger: 0.06, shorts: 0.06, cardigan: 0.04, knit: 0.04 };
+  const OLD = { slacks: -0.22, midiskirt: -0.18, loafer: -0.15, handbag: -0.15, clutch: -0.1, blazer: -0.08, coat: -0.12, wide: -0.08, flats: -0.06, officedress: -0.12, party: -0.08, belt: -0.05 };
+  const casualDay = !['lam', 'tiec'].includes(ctx.occasion);
+  const youngBoost = ps.reduce((a, p) => a + (YOUNG[p.subtype] || 0), 0);
+  const oldPen = casualDay ? ps.reduce((a, p) => a + (OLD[p.subtype] || 0), 0) : 0;
+  const vintagePen = casualDay && ps.some(p => (p.styles || []).includes('vintage')) ? -0.05 : 0;
+  sScore += Math.min(0.3, youngBoost) + Math.max(-0.4, oldPen) + vintagePen;
+  if (casualDay && youngBoost >= 0.2) why.push({ k: 'style', t: 'Bộ này trẻ trung, đúng xu hướng: áo croptop, sneaker hay túi tote tạo cảm giác năng động.' });
   if (hitGoal.length) why.push({ k: 'style', t: `Đúng gu "${hitGoal.map(styleName).join(', ')}" mà bạn muốn hướng tới.` });
   score += clamp(sScore) * 12;
 
