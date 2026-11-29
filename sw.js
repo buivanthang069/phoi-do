@@ -1,7 +1,7 @@
 // Cho phép mở app khi không có mạng (lưu sẵn giao diện)
-const CACHE = 'phoido-v9';
+const CACHE = 'phoido-v11';
 const SHELL = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
-  'js/app.js', 'js/data.js', 'js/db.js', 'js/engine.js', 'js/weather.js', 'js/imaging.js', 'js/avatar.js', 'js/ai.js', 'js/realphoto.js'];
+  'js/app.js', 'js/data.js', 'js/db.js', 'js/engine.js', 'js/weather.js', 'js/imaging.js', 'js/avatar.js', 'js/ai.js', 'js/classify.js', 'js/clip.js', 'js/realphoto.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

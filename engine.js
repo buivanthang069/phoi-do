@@ -1,0 +1,383 @@
+// Bộ máy phối đồ: chạy hoàn toàn trên máy, dựa trên quy tắc của stylist
+import { colorById, subtypeOf, occById, styleName, COLORS, SUBTYPES } from './data.js';
+
+const MAIN = ['top', 'bottom', 'dress', 'outer'];
+
+export const fOf = it => it.formality ?? subtypeOf(it).f;
+export const wOf = it => it.warmth ?? subtypeOf(it).w;
+const cname = id => colorById(id).name.toLowerCase();
+const sname = it => subtypeOf(it).name.toLowerCase();
+const label = it => it.name || `${subtypeOf(it).name} ${cname(it.color)}`;
+
+export function pieces(o) {
+  return [o.top, o.bottom, o.dress, o.outer, o.shoes, o.bag, o.acc].filter(Boolean);
+}
+export const outfitKey = o => pieces(o).map(p => p.id).sort().join('|');
+
+function hueDiff(a, b) {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+// Quan hệ giữa 2 màu: điểm 0..1 + tên quan hệ
+export function colorPair(aId, bId) {
+  const a = colorById(aId), b = colorById(bId);
+  if (a.pattern && b.pattern) return { s: 0.15, rel: 'pattern2' };
+  if (a.pattern || b.pattern) {
+    const other = a.pattern ? b : a;
+    return { s: other.neutral ? 0.9 : 0.45, rel: other.neutral ? 'pattern-solid' : 'pattern-color' };
+  }
+  if (a.id === b.id) return { s: a.neutral ? 0.75 : 0.7, rel: 'same' };
+  if (a.neutral && b.neutral) {
+    // đen + nâu, navy + đen hơi khó
+    const hard = (x, y) => (a.id === x && b.id === y) || (a.id === y && b.id === x);
+    if (hard('black', 'navy') || hard('black', 'brown')) return { s: 0.5, rel: 'neutral-hard' };
+    return { s: 0.85, rel: 'neutral' };
+  }
+  if (a.neutral || b.neutral) return { s: 0.92, rel: 'neutral-accent' };
+  const d = hueDiff(a.hue, b.hue);
+  if (d <= 40) return { s: 0.8, rel: 'analog' };
+  if (d >= 150) return { s: 0.68, rel: 'complement' };
+  if (d >= 100 && d < 150) return { s: 0.5, rel: 'triad' };
+  return { s: 0.3, rel: 'clash' };
+}
+
+function levelText(l) {
+  return { hot: 'nóng', warm: 'ấm', cool: 'se lạnh', cold: 'lạnh' }[l];
+}
+
+// ===== Chấm điểm 1 bộ đồ và viết lời giải thích =====
+export function evaluate(o, ctx) {
+  const occ = occById(ctx.occasion);
+  const cl = ctx.climate || { level: 'warm', rain: 0 };
+  const prof = ctx.profile || {};
+  const why = [];   // lý do bộ này hợp
+  const tips = [];  // mẹo / lưu ý
+  let score = 0;
+
+  const ps = pieces(o);
+  const main = ps.filter(p => MAIN.includes(p.category));
+
+  // ---- 1. MÀU SẮC (35đ) ----
+  const mainColors = main.map(p => p.color);
+  const accents = [...new Set(mainColors.filter(c => { const k = colorById(c); return !k.neutral && !k.pattern; }))];
+  const patterns = main.filter(p => colorById(p.color).pattern);
+  let cs = 0, n = 0;
+  for (let i = 0; i < main.length; i++) for (let j = i + 1; j < main.length; j++) { cs += colorPair(main[i].color, main[j].color).s; n++; }
+  let colorScore = n ? cs / n : 0.8;
+  if (accents.length > 2) colorScore -= 0.25;
+  if (patterns.length > 1) colorScore -= 0.3;
+
+  if (patterns.length > 1) {
+    tips.push('Có 2 món hoạ tiết cùng lúc dễ bị rối mắt. Nếu được, đổi 1 món sang màu trơn.');
+  } else if (patterns.length === 1) {
+    why.push({ k: 'color', t: `${cap(label(patterns[0]))} có hoạ tiết nên các món còn lại để trơn, màu trung tính. Đây là quy tắc "1 món nổi, còn lại làm nền" để bộ đồ có điểm nhấn mà không rối.` });
+  }
+  if (!patterns.length) {
+    if (accents.length === 0) {
+      const ns = [...new Set(mainColors.map(cname))];
+      why.push({ k: 'color', t: `Toàn bộ là màu trung tính (${ns.join(', ')}). Bảng màu trung tính luôn an toàn, trông gọn gàng và "sang" hơn vì không có màu nào tranh nhau.` });
+    } else if (accents.length === 1) {
+      why.push({ k: 'color', t: `Chỉ có 1 màu nhấn là ${cname(accents[0])}, các món còn lại là màu trung tính làm nền. Chuyên gia hay gọi đây là quy tắc 60-30-10: màu nền chiếm nhiều, màu nhấn chiếm ít để nổi bật.` });
+    } else if (accents.length === 2) {
+      const pr = colorPair(accents[0], accents[1]);
+      if (pr.rel === 'analog') why.push({ k: 'color', t: `${cap(cname(accents[0]))} và ${cname(accents[1])} nằm cạnh nhau trên bánh xe màu (phối "tương đồng"), nên nhìn hài hoà, dịu mắt.` });
+      else if (pr.rel === 'complement') why.push({ k: 'color', t: `${cap(cname(accents[0]))} và ${cname(accents[1])} đối nhau trên bánh xe màu (phối "tương phản"). Kiểu này nổi bật, cá tính, hợp đi chơi, chụp ảnh.` });
+      else tips.push(`${cap(cname(accents[0]))} và ${cname(accents[1])} hơi khó đi cùng nhau. Có thể thêm 1 món màu trung tính (trắng, be, đen) để cân lại.`);
+    } else {
+      tips.push('Bộ này có hơn 2 màu nổi, hơi nhiều. Quy tắc an toàn là tối đa 3 màu trong 1 bộ.');
+    }
+    const top = o.top || o.dress, bot = o.bottom;
+    if (top && bot && top.color === bot.color && !colorById(top.color).pattern) {
+      why.push({ k: 'color', t: `Áo và quần/váy cùng màu ${cname(top.color)} tạo hiệu ứng "đồng màu" (monochrome): kéo dài dáng, trông cao và gọn hơn.` });
+    }
+  }
+  // giày, túi
+  if (o.shoes) {
+    const ref = o.bottom || o.dress;
+    const sc = colorById(o.shoes.color);
+    if (ref && o.shoes.color === ref.color) why.push({ k: 'color', t: `Giày cùng màu với ${sname(ref)} giúp chân trông dài hơn.` });
+    else if (o.bag && o.bag.color === o.shoes.color) why.push({ k: 'color', t: `Giày và túi cùng màu ${cname(o.shoes.color)}: chi tiết nhỏ nhưng làm bộ đồ trông chỉn chu, có chủ đích.` });
+    else if (!sc.neutral && accents.length && !accents.includes(o.shoes.color)) { colorScore -= 0.1; tips.push(`Giày màu ${cname(o.shoes.color)} hơi lạc tông. Giày màu trung tính (trắng, đen, be) sẽ an toàn hơn.`); }
+    else if (!sc.neutral && accents.includes(o.shoes.color)) why.push({ k: 'color', t: `Giày lặp lại màu ${cname(o.shoes.color)} của bộ đồ, tạo sự liên kết từ trên xuống dưới.` });
+  }
+  score += clamp(colorScore) * 35;
+
+  // ---- 2. ĐỘ TRANG TRỌNG HỢP DỊP (25đ) ----
+  const core = ps.filter(p => p.category !== 'acc');
+  const fs = core.map(fOf);
+  const avg = fs.reduce((a, b) => a + b, 0) / fs.length;
+  const dist = avg < occ.fmin ? occ.fmin - avg : avg > occ.fmax ? avg - occ.fmax : 0;
+  let fScore = Math.max(0, 1 - dist / 1.5);
+  const coreClothes = ps.filter(p => ['top', 'bottom', 'dress', 'shoes'].includes(p.category)).map(fOf);
+  const spread = Math.max(...coreClothes) - Math.min(...coreClothes);
+  if (spread >= 3) { fScore -= 0.35; tips.push('Các món chênh nhau nhiều về độ trang trọng (ví dụ giày quá điệu với áo quá thể thao), dễ trông lệch.'); }
+  if (dist === 0) why.push({ k: 'occ', t: `Độ "chỉn chu" của bộ đồ vừa đúng cho dịp ${occ.name.toLowerCase()}: không quá xuề xoà mà cũng không quá cầu kỳ.` });
+  else if (avg < occ.fmin) tips.push(`Bộ này hơi thoải mái so với dịp ${occ.name.toLowerCase()}. Thêm blazer, giày búp bê hoặc túi xách sẽ lịch sự hơn.`);
+  else tips.push(`Bộ này hơi trang trọng so với dịp ${occ.name.toLowerCase()}. Đổi sang sneaker hoặc túi tote cho thoải mái hơn.`);
+  if (o.outer?.subtype === 'blazer' && o.bottom?.subtype === 'jeans') why.push({ k: 'occ', t: 'Blazer đi với jeans là công thức "smart casual" kinh điển: vừa lịch sự vừa trẻ trung.' });
+  if (o.dress && o.shoes?.subtype === 'sneaker') why.push({ k: 'occ', t: 'Đầm + sneaker là kiểu "mix điệu và khoẻ": giữ nét nữ tính nhưng đi lại cả ngày vẫn thoải mái.' });
+  if (o.top && ['crop', 'babytee'].includes(o.top.subtype) && o.bottom && ['wide', 'jeans', 'midiskirt', 'pleated', 'miniskirt', 'slacks'].includes(o.bottom.subtype)) why.push({ k: 'shape', t: 'Áo ngắn đi với quần/váy cạp cao giúp lộ eo, chia tỉ lệ cơ thể "chân dài hơn thân".' });
+  if (o.top && ['shirt', 'blouse'].includes(o.top.subtype) && o.bottom) tips.push('Mẹo: sơvin (nhét vạt áo trước vào cạp) để eo gọn và chân trông dài hơn.');
+  if (o.top && o.top.subtype === 'tank' && ctx.occasion === 'hoc') { fScore -= 0.3; tips.push('Áo hai dây đi học có thể chưa phù hợp, nên khoác thêm cardigan hoặc sơ mi mỏng.'); }
+  score += clamp(fScore) * 25;
+
+  // ---- 3. THỜI TIẾT (20đ) ----
+  let wScore = 1;
+  const warmMain = (o.top ? wOf(o.top) : o.dress ? wOf(o.dress) : 1);
+  const lvl = cl.level;
+  if (lvl === 'hot') {
+    if (warmMain >= 3) wScore -= 0.6;
+    if (o.outer) wScore -= wOf(o.outer) >= 3 ? 0.8 : 0.35;
+    if (o.shoes?.subtype === 'boots') wScore -= 0.4;
+    if (o.bottom && ['shorts', 'miniskirt', 'pleated'].includes(o.bottom.subtype) || o.dress) why.push({ k: 'weather', t: `Trời ${cl.temp}°C khá nóng, ${o.dress ? 'đầm' : sname(o.bottom)} thoáng mát, đỡ bí.` });
+    else why.push({ k: 'weather', t: `Trời ${cl.temp}°C nóng: bộ này mỏng nhẹ, không khoác thêm để đỡ nóng.` });
+  } else if (lvl === 'warm') {
+    if (warmMain >= 3) wScore -= 0.4;
+    if (o.outer && wOf(o.outer) >= 3) wScore -= 0.6;
+    if (o.outer && wOf(o.outer) <= 2) why.push({ k: 'weather', t: `Trời ${cl.temp}°C dễ chịu, ${sname(o.outer)} mỏng vừa để vào lớp/phòng máy lạnh hoặc lúc chiều tối.` });
+  } else if (lvl === 'cool') {
+    if (!o.outer && warmMain < 2) { wScore -= 0.6; tips.push(`Trời ${cl.temp}°C se lạnh, nên khoác thêm 1 lớp.`); }
+    else why.push({ k: 'weather', t: `Trời ${cl.temp}°C se lạnh: ${o.outer ? `có ${sname(o.outer)} làm lớp ngoài, nóng lên thì cởi ra được` : 'áo đủ ấm cho ngày mát'}.` });
+    if (o.bottom?.subtype === 'shorts') wScore -= 0.3;
+  } else if (lvl === 'cold') {
+    const outerW = o.outer ? wOf(o.outer) : 0;
+    if (outerW < 3 && warmMain < 3) { wScore -= outerW ? 0.4 : 0.8; tips.push(`Trời ${cl.temp}°C lạnh, cần áo khoác dày (măng tô, phao) hoặc áo len bên trong.`); }
+    else why.push({ k: 'weather', t: `Trời ${cl.temp}°C lạnh: mặc nhiều lớp (layering) giúp ấm mà vẫn có dáng.` });
+    if (o.bottom && ['shorts', 'miniskirt', 'pleated'].includes(o.bottom.subtype)) { wScore -= 0.3; tips.push('Váy/quần ngắn ngày lạnh nên mặc thêm quần tất.'); }
+    if (o.dress) { wScore -= 0.2; tips.push('Mặc đầm ngày lạnh nhớ thêm quần tất và boots.'); }
+    if (o.shoes?.subtype === 'boots') why.push({ k: 'weather', t: 'Boots giữ ấm chân và hợp với đồ mùa lạnh.' });
+    if (o.shoes?.subtype === 'sandal') wScore -= 0.4;
+  }
+  if (cl.rain >= 50) {
+    if (o.shoes && (o.shoes.color === 'white' || ['sandal', 'flats'].includes(o.shoes.subtype))) { wScore -= 0.2; tips.push(`Khả năng mưa ${cl.rain}%: giày trắng/vải dễ bẩn, ưu tiên giày tối màu. Nhớ mang ô.`); }
+    else tips.push(`Khả năng mưa ${cl.rain}%, nhớ mang ô hoặc áo mưa.`);
+    if (o.bottom?.subtype === 'wide' || o.dress?.subtype === 'maxi') tips.push('Trời mưa, quần ống rộng/đầm dài dễ ướt gấu.');
+  }
+  if (cl.uv >= 8 && lvl !== 'cold') tips.push(`UV cao (${Math.round(cl.uv)}): nhớ bôi kem chống nắng, mang mũ hoặc kính.`);
+  score += clamp(wScore) * 20;
+
+  // ---- 4. PHONG CÁCH (12đ) ----
+  const goal = prof.styles || [];
+  const itemStyles = main.flatMap(p => p.styles || []);
+  const hitGoal = [...new Set(itemStyles.filter(s => goal.includes(s)))];
+  const hitOcc = [...new Set(itemStyles.filter(s => occ.styles.includes(s)))];
+  let sScore = 0.45 + Math.min(0.35, hitGoal.length * 0.18) + Math.min(0.2, hitOcc.length * 0.1);
+  // Gu trẻ trung: thưởng món đang hợp xu hướng, bớt món "đứng tuổi" khi đi học, đi chơi, hẹn hò
+  const YOUNG = { crop: 0.12, babytee: 0.12, pleated: 0.1, miniskirt: 0.1, sneaker: 0.12, hoodie: 0.1, zipup: 0.1, denimjk: 0.08, boots: 0.08, tote: 0.08, crossbody: 0.08, cap: 0.08, jogger: 0.06, shorts: 0.06, cardigan: 0.04, knit: 0.04 };
+  const OLD = { slacks: -0.22, midiskirt: -0.18, loafer: -0.15, handbag: -0.15, clutch: -0.1, blazer: -0.08, coat: -0.12, wide: -0.08, flats: -0.06, officedress: -0.12, party: -0.08, belt: -0.05 };
+  const casualDay = !['lam', 'tiec'].includes(ctx.occasion);
+  const youngBoost = ps.reduce((a, p) => a + (YOUNG[p.subtype] || 0), 0);
+  const oldPen = casualDay ? ps.reduce((a, p) => a + (OLD[p.subtype] || 0), 0) : 0;
+  const vintagePen = casualDay && ps.some(p => (p.styles || []).includes('vintage')) ? -0.05 : 0;
+  sScore += Math.min(0.3, youngBoost) + Math.max(-0.4, oldPen) + vintagePen;
+  if (casualDay && youngBoost >= 0.2) why.push({ k: 'style', t: 'Bộ này trẻ trung, đúng xu hướng: áo croptop, sneaker hay túi tote tạo cảm giác năng động.' });
+  if (hitGoal.length) why.push({ k: 'style', t: `Đúng gu "${hitGoal.map(styleName).join(', ')}" mà bạn muốn hướng tới.` });
+  score += clamp(sScore) * 12;
+
+  // ---- 5. DÁNG NGƯỜI, TÔNG DA (8đ) ----
+  let bScore = 0.5;
+  const b = o.bottom, t = o.top;
+  const isDark = c => ['black', 'navy', 'brown', 'wine', 'denim', 'olive', 'grey'].includes(c);
+  const isLight = c => !isDark(c);
+  switch (prof.bodyShape) {
+    case 'pear':
+      if (t && b && isLight(t.color) && isDark(b.color)) { bScore += 0.4; why.push({ k: 'shape', t: 'Dáng quả lê: áo sáng màu ở trên, quần/váy tối màu ở dưới giúp kéo ánh nhìn lên phần vai, hông trông gọn hơn.' }); }
+      if (b && ['midiskirt', 'pleated', 'wide'].includes(b.subtype)) { bScore += 0.3; why.push({ k: 'shape', t: `${cap(sname(b))} xoè nhẹ/ống rộng che hông và đùi rất khéo cho dáng quả lê.` }); }
+      if (b?.subtype === 'shorts') bScore -= 0.2;
+      break;
+    case 'apple':
+      if (o.outer && ['cardigan', 'blazer', 'coat'].includes(o.outer.subtype)) { bScore += 0.4; why.push({ k: 'shape', t: 'Dáng quả táo: áo khoác mở tạo đường dọc thẳng, giúp phần bụng trông thon hơn.' }); }
+      if (o.dress) { bScore += 0.2; why.push({ k: 'shape', t: 'Đầm suông che vòng eo tự nhiên, rất hợp dáng quả táo.' }); }
+      if (t && ['crop', 'tank'].includes(t.subtype)) { bScore -= 0.3; tips.push('Dáng quả táo nên hạn chế croptop, thay bằng áo dài qua cạp.'); }
+      break;
+    case 'hourglass':
+      if (o.dress || (t && ['crop', 'babytee', 'shirt', 'blouse'].includes(t.subtype))) { bScore += 0.4; why.push({ k: 'shape', t: 'Dáng đồng hồ cát: bộ này tôn vòng eo, điểm mạnh nhất của dáng người bạn.' }); }
+      break;
+    case 'rectangle':
+      if (o.acc?.subtype === 'belt' || (t && ['crop', 'babytee', 'blouse'].includes(t.subtype))) { bScore += 0.4; why.push({ k: 'shape', t: 'Dáng chữ nhật: áo ngắn/áo kiểu (hoặc thắt lưng) giúp tạo cảm giác có eo.' }); }
+      if (b && ['pleated', 'miniskirt', 'midiskirt'].includes(b.subtype)) { bScore += 0.2; why.push({ k: 'shape', t: 'Chân váy xoè tạo đường cong ở hông, làm dáng mềm mại hơn.' }); }
+      break;
+    case 'invtriangle':
+      if (b && ['wide', 'pleated', 'midiskirt'].includes(b.subtype)) { bScore += 0.4; why.push({ k: 'shape', t: 'Dáng tam giác ngược: phần dưới có độ phồng (ống rộng, váy xoè) cân lại bờ vai rộng.' }); }
+      if (t && isDark(t.color) && b && isLight(b.color)) { bScore += 0.2; why.push({ k: 'shape', t: 'Áo tối màu làm vai trông gọn, quần/váy sáng màu làm phần dưới nổi hơn.' }); }
+      break;
+  }
+  if (prof.height && prof.height < 158) {
+    if (b && ['crop', 'babytee'].includes(t?.subtype)) bScore += 0.1;
+    if (o.shoes && ['heels', 'boots'].includes(o.shoes.subtype)) why.push({ k: 'shape', t: 'Giày có đế/gót giúp tăng chiều cao cho dáng nhỏ nhắn.' });
+    if (o.dress?.subtype === 'maxi' || o.bottom?.subtype === 'midiskirt') tips.push('Người nhỏ nhắn mặc đồ dài nên chọn giày có đế hoặc sơvin cao để không bị "nuốt" dáng.');
+  }
+  const face = o.top || o.dress;
+  if (face && prof.undertone && prof.undertone !== 'neutral') {
+    const ct = colorById(face.color);
+    if (!ct.neutral && ct.temp === prof.undertone) { bScore += 0.2; why.push({ k: 'shape', t: `Màu ${cname(face.color)} ở gần mặt hợp với da tông ${prof.undertone === 'warm' ? 'ấm' : 'lạnh'}, giúp da trông sáng và tươi hơn.` }); }
+    else if (!ct.neutral && !ct.pattern && ct.temp !== 'neutral' && ct.temp !== prof.undertone) { bScore -= 0.1; }
+  }
+  score += clamp(bScore) * 8;
+
+  // ---- Đa dạng: hạn chế mặc lại đồ vừa mặc ----
+  if (ctx.used) {
+    let pen = 0;
+    for (const p of ps) {
+      const u = ctx.used[p.id] || 0;
+      if (!u) continue;
+      pen += (['top', 'dress'].includes(p.category) ? 30 : p.category === 'bottom' ? 7 : p.category === 'outer' ? 3 : 1.5) * u;
+    }
+    score -= pen;
+  }
+  if (ctx.recent && ctx.recent.has(outfitKey(o))) score -= 15;
+
+  return { score: Math.round(Math.max(0, Math.min(100, score))), why: dedupe(why), tips: [...new Set(tips)].slice(0, 4) };
+}
+
+const clamp = x => Math.max(0, Math.min(1, x));
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+function dedupe(arr) {
+  const seen = new Set();
+  return arr.filter(x => (seen.has(x.t) ? false : seen.add(x.t)));
+}
+
+// ===== Tạo danh sách gợi ý bộ đồ =====
+export function generate(items, ctx, limit = 6) {
+  const by = c => items.filter(i => i.category === c && !i.hidden);
+  const tops = by('top'), bottoms = by('bottom'), dresses = by('dress');
+  let outers = by('outer'), shoes = by('shoes'), bags = by('bag');
+  const anchor = ctx.anchorId ? items.find(i => i.id === ctx.anchorId) : null;
+
+  const bases = [];
+  if (anchor && anchor.category === 'top') bottoms.forEach(b => bases.push({ top: anchor, bottom: b }));
+  else if (anchor && anchor.category === 'bottom') tops.forEach(t => bases.push({ top: t, bottom: anchor }));
+  else if (anchor && anchor.category === 'dress') bases.push({ dress: anchor });
+  else {
+    for (const t of tops) for (const b of bottoms) bases.push({ top: t, bottom: b });
+    for (const d of dresses) bases.push({ dress: d });
+  }
+  if (anchor?.category === 'outer') outers = [anchor];
+  if (anchor?.category === 'shoes') shoes = [anchor];
+  if (anchor?.category === 'bag') bags = [anchor];
+
+  const lvl = ctx.climate?.level || 'warm';
+  const results = [];
+  for (const base of bases.slice(0, 1500)) {
+    let o = { ...base };
+    if (anchor?.category === 'acc') o.acc = anchor;
+    o = bestAdd(o, 'shoes', shoes, ctx, false);
+    const forceOuter = anchor?.category === 'outer' || lvl === 'cold';
+    o = bestAdd(o, 'outer', outers, ctx, !forceOuter);
+    o = bestAdd(o, 'bag', bags, ctx, true);
+    const ev = evaluate(o, ctx);
+    results.push({ ...o, ...ev, key: outfitKey(o) });
+  }
+  results.sort((a, b) => b.score - a.score);
+  // đa dạng: không lặp áo/đầm trong danh sách đầu
+  const out = [], seenMain = new Map();
+  for (const r of results) {
+    const k = (r.top || r.dress).id + (anchor && ['top', 'dress'].includes(anchor.category) ? (r.bottom?.id || '') : '');
+    const c = seenMain.get(k) || 0;
+    if (c >= 1 && out.length < limit) continue;
+    seenMain.set(k, c + 1);
+    out.push(r);
+    if (out.length >= limit) break;
+  }
+  if (out.length < limit) for (const r of results) { if (!out.includes(r)) out.push(r); if (out.length >= limit) break; }
+  return out;
+}
+
+function bestAdd(o, slot, options, ctx, allowNone) {
+  if (!options.length) return o;
+  let best = allowNone ? o : null, bestS = allowNone ? evaluate(o, { ...ctx, used: null, recent: null }).score : -1;
+  for (const opt of options) {
+    const t = { ...o, [slot]: opt };
+    const s = evaluate(t, { ...ctx, used: ctx.used, recent: null }).score + (slot === 'bag' ? 0.5 : 0);
+    if (s > bestS) { bestS = s; best = t; }
+  }
+  return best || o;
+}
+
+// ===== Lịch tuần không trùng =====
+export function planWeek(items, days, profile) {
+  const used = {};
+  const recent = new Set();
+  return days.map(d => {
+    const ctx = { occasion: d.occasion, climate: d.climate, profile, used, recent };
+    const [best] = generate(items, ctx, 1);
+    if (best) {
+      pieces(best).forEach(p => { used[p.id] = (used[p.id] || 0) + 1; });
+      recent.add(best.key);
+    }
+    return { ...d, outfit: best ? slim(best) : null };
+  });
+}
+
+// lưu gọn: chỉ id
+export const slim = o => ({ ids: Object.fromEntries(['top', 'bottom', 'dress', 'outer', 'shoes', 'bag', 'acc'].filter(k => o[k]).map(k => [k, o[k].id])) });
+export function hydrate(s, items) {
+  if (!s) return null;
+  const o = {};
+  for (const [k, id] of Object.entries(s.ids || {})) { const it = items.find(i => i.id === id); if (it) o[k] = it; }
+  if (!o.top && !o.dress) return null;
+  return o;
+}
+
+// ===== Gợi ý đồ nên mua thêm =====
+export function shoppingSuggestions(items, { profile = {}, anchor = null, forecastLevels = [] } = {}) {
+  const out = [];
+  const has = (cat, pred = () => true) => items.some(i => i.category === cat && pred(i));
+  const add = (title, reason, priority = 2) => out.push({ title, reason, priority, link: shopLink(title) });
+
+  // 1. Món đồ cơ bản ai cũng nên có (capsule wardrobe)
+  if (!has('top', i => ['white', 'cream'].includes(i.color) && ['tshirt', 'shirt', 'babytee'].includes(i.subtype)))
+    add('Áo thun hoặc sơ mi trắng trơn', 'Món "quốc dân" phối được với gần như mọi quần váy, là nền cho mọi phong cách.', 1);
+  if (!has('bottom', i => i.subtype === 'jeans'))
+    add('Quần jeans ống suông xanh hoặc đen', 'Quần jeans đi được với mọi áo, đi học đi chơi đều ổn.', 1);
+  if (!has('shoes', i => i.subtype === 'sneaker' && ['white', 'cream', 'black', 'beige'].includes(i.color)))
+    add('Giày sneaker trắng', 'Đôi giày đa năng nhất: đi với đầm, váy, quần đều hợp.', 1);
+  if (!has('outer'))
+    add('Cardigan hoặc áo khoác mỏng màu trung tính', 'Ngày mát, phòng máy lạnh hoặc buổi tối đều cần 1 lớp khoác.', 1);
+  if (!has('bag'))
+    add('Túi tote vải hoặc túi đeo chéo màu trung tính', 'Hoàn thiện bộ đồ và đựng đồ đi học.', 2);
+  const tops = items.filter(i => i.category === 'top').length, bots = items.filter(i => i.category === 'bottom').length;
+  if (tops >= 4 && bots <= 1) add('Thêm 1 chân váy hoặc quần màu trung tính (be, đen)', `Bạn có ${tops} áo nhưng chỉ ${bots} quần/váy, thêm 1 món dưới sẽ tạo ra thêm ${tops} bộ mới.`, 1);
+  if (bots >= 3 && tops <= 2) add('Thêm 2 áo basic (trắng, đen hoặc kẻ sọc)', `Bạn có ${bots} quần/váy nhưng ít áo, mỗi áo mới tạo thêm ${bots} bộ.`, 1);
+
+  // 2. Theo dịp hay đi
+  const occs = profile.occasions?.length ? profile.occasions : ['hoc', 'choi'];
+  if (occs.includes('lam')) {
+    if (!has('top', i => ['shirt', 'blouse'].includes(i.subtype))) add('Áo sơ mi hoặc áo kiểu (blouse)', 'Đi làm cần ít nhất 2-3 áo lịch sự.', 1);
+    if (!has('bottom', i => ['slacks', 'midiskirt', 'wide'].includes(i.subtype))) add('Quần tây hoặc chân váy midi', 'Món dưới lịch sự cho môi trường công sở.', 1);
+    if (!has('outer', i => i.subtype === 'blazer')) add('Áo blazer màu be, đen hoặc xám', 'Khoác blazer lên bất kỳ bộ nào cũng thành đồ đi làm ngay.', 2);
+  }
+  if (occs.includes('hen') || occs.includes('tiec')) {
+    if (!has('dress')) add('Đầm liền màu trơn (đen, be hoặc màu hợp tông da)', 'Một chiếc đầm là "cứu cánh" cho hẹn hò, tiệc tùng.', 2);
+    if (!has('shoes', i => ['heels', 'flats'].includes(i.subtype))) add('Giày búp bê hoặc giày cao gót thấp', 'Giày điệu một chút cho các dịp cần chỉn chu.', 2);
+  }
+
+  // 3. Thời tiết sắp tới
+  if (forecastLevels.includes('cold') && !has('outer', i => wOf(i) >= 3)) add('Áo khoác dày (măng tô, áo phao)', 'Dự báo mấy hôm tới có ngày lạnh mà tủ đồ chưa có áo khoác ấm.', 1);
+  if ((forecastLevels.includes('cold') || forecastLevels.includes('cool')) && !has('top', i => wOf(i) >= 3)) add('Áo len mỏng màu trung tính', 'Ngày se lạnh mặc 1 áo len là đủ ấm và vẫn xinh.', 2);
+
+  // 4. Món "phải mặc" đang khó phối
+  if (anchor) {
+    const need = anchor.category === 'top' ? 'bottom' : anchor.category === 'bottom' ? 'top' : null;
+    if (need) {
+      const pool = items.filter(i => i.category === need);
+      const good = pool.filter(i => colorPair(anchor.color, i.color).s >= 0.8);
+      if (good.length < 2) {
+        const cands = COLORS.filter(c => !c.pattern)
+          .map(c => ({ c, s: colorPair(anchor.color, c.id).s + (profile.undertone && c.temp === profile.undertone ? 0.05 : 0) }))
+          .filter(x => !pool.some(p => p.color === x.c.id))
+          .sort((a, b) => b.s - a.s).slice(0, 2).map(x => x.c.name.toLowerCase());
+        const kind = need === 'bottom'
+          ? (fOf(anchor) >= 3 ? 'quần tây hoặc chân váy midi' : 'quần jeans hoặc chân váy')
+          : (fOf(anchor) >= 3 ? 'áo sơ mi hoặc áo kiểu' : 'áo thun hoặc áo baby tee');
+        add(`${cap(kind)} màu ${cands.join(' hoặc ')}`, `Để phối với "${label(anchor)}": tủ đồ đang thiếu ${need === 'bottom' ? 'quần/váy' : 'áo'} hợp màu. Màu ${cands.join(', ')} đi với ${cname(anchor.color)} rất hài hoà.`, 0);
+      }
+    }
+    if (!has('shoes')) add('Một đôi giày hợp với món bạn muốn mặc', 'Tủ đồ chưa có giày nào.', 0);
+  }
+  return out.sort((a, b) => a.priority - b.priority).slice(0, 8);
+}
+
+const shopLink = q => `https://shopee.vn/search?keyword=${encodeURIComponent(q.replace(/hoặc.*$/i, '').trim())}`;
+export { label as itemLabel };
