@@ -8,6 +8,8 @@ import { aiTag, dailyAdvice, geminiPick } from './ai.js';
 import { recognize } from './clip.js';
 import { prepare, generateWithGemini, generateWithCloudflare } from './realphoto.js';
 
+export const APP_VERSION = '30/11 · bản 18';
+
 // ================= TRẠNG THÁI =================
 const S = {
   tab: 'outfit',
@@ -830,6 +832,9 @@ function viewMe() {
   const p = S.profile, st = S.settings;
   return `
   <header class="hero"><h1>Hồ sơ của tôi</h1><p class="muted">Càng điền đủ, app phối càng hợp với bạn.</p></header>
+  <section class="card"><h3>📦 Phiên bản app: ${APP_VERSION}</h3>
+    <p class="muted small">Vừa tải bản mới lên mà vẫn thấy số cũ? Bấm nút dưới (tủ đồ và dữ liệu vẫn giữ nguyên).</p>
+    <button class="btn sm" data-act="force-update">🔄 Tải lại bản mới nhất</button></section>
   <section class="card">
     <h3>Người mẫu của bạn</h3>
     <div class="me-avatar">${renderTryOn({}, p)}</div>
@@ -1118,6 +1123,15 @@ async function onClick(e) {
     case 'p-occ': { const a = S.profile.occasions; S.profile.occasions = a.includes(v) ? a.filter(x => x !== v) : [...a, v]; saveProfile(); b.classList.toggle('on'); break; }
     case 'export': exportData(); break;
     case 'import': importData(); break;
+    case 'force-update': {
+      toast('Đang tải bản mới…');
+      try {
+        const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+        await Promise.all(regs.map(r => r.unregister()));
+        const keys = await caches.keys(); await Promise.all(keys.filter(k => k.startsWith('phoido-v')).map(k => caches.delete(k)));
+      } catch (e) { console.warn(e); }
+      saveUI(); location.reload(); break;
+    }
     case 'wipe':
       if (!confirm('Xoá toàn bộ tủ đồ và dữ liệu? Không khôi phục được nếu chưa sao lưu.')) break;
       await db.clearItems(); await db.set('plan', null); await db.set('history', []);

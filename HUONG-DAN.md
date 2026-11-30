@@ -67,3 +67,7 @@ Mẹo: nếu dán Gemini key (miễn phí) trước khi thêm hàng loạt, app 
 - Nút **📋 Tình trạng đồ** (tab Phối đồ và tab Tủ đồ): 3 nhóm Sẵn sàng / Đã mặc / Đang giặt, đổi từng món hoặc cả loạt.
 - Thoát ra dùng app khác rồi quay lại: app mở lại đúng tab, vị trí cuộn và các bộ đang xem (trong cùng ngày).
 - Bấm **Chọn bộ này**: cả bộ vào **Đã mặc**. Giày, túi và đồ chưa tới lúc giặt tự về Sẵn sàng từ hôm sau; áo/đầm/quần tất ở lại Đã mặc tới khi giặt. Chọn nhầm thì bấm **↩️ Bỏ chọn**; chọn bộ khác thì bộ trước tự được trả lại.
+
+## Bản 17: luật phối kiểu giới trẻ Hàn
+Nguồn: Vogue Korea (09/12/2024, 19/01/2026), W Korea (04/12/2025, 03/12/2025), Allure Korea (31/10/2025, 07/11/2026, 25/12/2023), Musinsa (09/11/2026), News-WA (20/10/2025, bảng mặc theo nhiệt độ). Chi tiết luật ở đầu phần "LUẬT PHỐI KIỂU GIỚI TRẺ HÀN" trong engine.js.
+Mọi file giờ nằm chung thư mục gốc (không còn thư mục js/). Xem số phiên bản ở tab Tôi.

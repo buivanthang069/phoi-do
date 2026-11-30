@@ -100,38 +100,98 @@ function levelText(l) {
   return { hot: 'nóng', warm: 'ấm', cool: 'se lạnh', cold: 'lạnh' }[l];
 }
 
-// ===== Cặp đồ "cấm kỵ" (lệch chất liệu / phong cách) =====
-// Trả về [{pen: điểm trừ, t: lời giải thích}]. Dùng cho cả app tự chọn lẫn kiểm tra bộ Gemini chọn.
+// ===== LUẬT PHỐI KIỂU GIỚI TRẺ HÀN (viết lại 30/11/2026) =====
+// Căn cứ (đọc ngày 30/11/2026):
+//  [V1] Vogue Korea 09/12/2024 "롱부츠 필승 조합 7"   [A2] Allure Korea 31/10/2025 "겨울 부츠 코디"
+//  [V3] Vogue Korea 19/01/2026 "트레이닝 팬츠"        [W4] W Korea 04/12/2025 "스웨트 팬츠"
+//  [A5] Allure Korea 07/11/2026 "플리츠 스커트"        [A6] Allure Korea 25/12/2023 "겨울 치마 코디"
+//  [W7] W Korea 03/12/2025 "미디스커트+롱부츠"        [M8] Musinsa 09/11/2026 "겨울 스타일링"
+//  [N10] News-WA 20/10/2025 "기온별 옷차림"
+// Điều nào không có trong nguồn mà là suy luận thì ghi (suy luận).
 const lname = p => (p?.name || '').toLowerCase();
 const isLegging = p => /legging/.test(lname(p));
 export const isSweatBottom = p => !!p && p.category === 'bottom' && !isLegging(p) && (p.subtype === 'jogger' || /nỉ|jogger|thể thao|jogging/.test(lname(p)));
 const isSportyTop = p => !!p && (p.subtype === 'hoodie' || (p.category === 'top' && /nỉ|hoodie/.test(lname(p))));
-const isCozyShoe = p => /lót lông|ugg|bông/.test(lname(p));
-const isDressyShoe = p => !!p && !isCozyShoe(p) && (['boots', 'heels', 'flats', 'loafer'].includes(p.subtype) || /da bóng|cao gót|mary jane/.test(lname(p)));
+const isCozyShoe = p => !!p && /lót lông|ugg|bông/.test(lname(p));
+const isTallBoot = p => !!p && p.subtype === 'boots' && !/cổ ngắn|cổ thấp|ankle/.test(lname(p));
 const isTailored = p => !!p && p.category === 'outer' && (['coat', 'blazer'].includes(p.subtype) || /dạ|tweed|măng tô|trench|blazer|vest/.test(lname(p)));
+const isFurOrPuffer = p => !!p && p.category === 'outer' && (['puffer', 'zipup', 'windbreaker'].includes(p.subtype) || /lông|phao|da biker|da lộn/.test(lname(p)));
 const isDressyBag = p => !!p && p.category === 'bag' && (['handbag', 'clutch'].includes(p.subtype) || /túi da/.test(lname(p)));
 const isFormalBottom = p => !!p && p.category === 'bottom' && (['slacks', 'midiskirt'].includes(p.subtype) || /tweed|ống loe/.test(lname(p)));
+const isLongPants = p => !!p && p.category === 'bottom' && subtypeOf(p).len === 'long';
+const isSkirt = p => !!p && p.category === 'bottom' && ['miniskirt', 'midiskirt', 'pleated'].includes(p.subtype);
+const isShortBottom = p => !!p && p.category === 'bottom' && ['miniskirt', 'pleated', 'shorts'].includes(p.subtype);
+const TONE = { black: 'dark', navy: 'dark', grey: 'grey', white: 'light', cream: 'light', beige: 'warm', brown: 'warm', denim: 'denim' };
+const sameTone = (a, b) => a && b && (a.color === b.color || (TONE[a.color] && TONE[a.color] === TONE[b.color]));
 
+// Lỗi phối: [{pen: điểm trừ, t: lời giải thích}]
 export function styleClashes(o) {
   const ps = pieces(o), out = [];
-  const bottoms = ps.filter(p => p.category === 'bottom'), outers = ps.filter(p => p.category === 'outer');
-  const shoes = o.shoes;
-  const sweat = bottoms.find(isSweatBottom);
+  const bot = o.bottom, shoes = o.shoes;
+  const outers = ps.filter(p => p.category === 'outer');
+  const sweat = ps.find(isSweatBottom);
   if (sweat) {
-    if (isDressyShoe(shoes)) out.push({ pen: 40, t: `${cap(label(sweat))} là quần nỉ/thể thao, không đi với ${label(shoes).toLowerCase()}. Quần nỉ chỉ hợp sneaker (hoặc giày lót lông).` });
+    // [V3][M8]: quần nỉ/track pants luôn đi sneaker; [A2][W4]: hoặc boots lót lông kiểu UGG.
+    // [W4] có boots ống rộng nhưng phải nhét gấu quần vào boots, kiểu này khó và không hợp quần ống rộng (suy luận).
+    if (isTallBoot(shoes) && !isCozyShoe(shoes)) out.push({ pen: 40, t: `${cap(label(sweat))} đi ${label(shoes).toLowerCase()} bị lệch: quần nỉ ống rộng trùm lên boots trông như mặc đồ ngủ đi giày đi tiệc. Tạp chí Hàn chỉ phối quần nỉ với sneaker hoặc boots lót lông kiểu UGG.` });
+    else if (shoes && !isCozyShoe(shoes) && ['flats', 'heels', 'loafer', 'boots'].includes(shoes.subtype)) out.push({ pen: 30, t: `Quần nỉ không đi ${label(shoes).toLowerCase()}. Đổi sang sneaker (hoặc giày lót lông).` });
+    // [V3]: track pants + áo khoác lịch sự CHỈ khi đi sneaker và cùng tông (tone-on-tone). Ngoài ra là lệch.
     const tail = outers.find(isTailored);
-    if (tail) out.push({ pen: 25, t: `${cap(label(tail))} là áo khoác đứng dáng, lịch sự, không hợp quần nỉ. Quần nỉ nên khoác áo phao, áo lông cừu, hoodie khoá kéo hoặc áo gió.` });
-    const bag = isDressyBag(o.bag) ? o.bag : null;
-    if (bag) out.push({ pen: 12, t: `Túi xách da lịch sự không hợp quần nỉ, nên đổi sang balo hoặc túi vải.` });
+    if (tail && !(shoes?.subtype === 'sneaker' && sameTone(tail, sweat))) out.push({ pen: 22, t: `${cap(label(tail))} đi với quần nỉ dễ lệch. Muốn mặc thì phải cùng tông màu với quần và đi sneaker; dễ nhất là khoác áo phao, áo lông, hoodie khoá kéo.` });
+    if (isDressyBag(o.bag)) out.push({ pen: 12, t: 'Túi da lịch sự không hợp quần nỉ, nên đổi sang balo hoặc túi vải.' });
   }
-  if (isSportyTop(o.top) && (isFormalBottom(o.bottom) || ['heels', 'loafer'].includes(shoes?.subtype)))
-    out.push({ pen: 25, t: 'Áo nỉ/hoodie thể thao không đi với quần tây, váy dài lịch sự hay giày cao gót.' });
-  if (shoes?.subtype === 'heels' && bottoms.some(b => b.subtype === 'jogger')) out.push({ pen: 30, t: 'Giày cao gót không đi với quần thể thao.' });
-  const leg = bottoms.find(isLegging);
-  if (leg) out.push({ pen: 25, t: `${cap(label(leg))} nên mặc lót trong váy hoặc đi tập, mặc thay quần ra đường đi học sẽ trông như đồ ngủ.` });
-  const ref = o.bottom || o.dress;
+  // [A2]: quần dài + boots cao: gấu quần lửng lơ ở cổ boots ("애매한 기장") là lỗi; quần ống rộng nên đi boots cổ ngắn.
+  if (!sweat && isLongPants(bot) && isTallBoot(shoes)) out.push({ pen: 15, t: `${cap(label(bot))} đi boots cao bắp chân thì gấu quần lửng lơ ở cổ boots. Quần dài nên đi sneaker, loafer hoặc boots cổ ngắn; boots cao để dành cho váy.` });
+  // Legging mặc thay quần ra đường (suy luận: không nguồn nào gợi ý)
+  const leg = ps.find(isLegging);
+  if (leg) out.push({ pen: 25, t: `${cap(label(leg))} nên mặc lót trong váy, mặc thay quần đi học trông như đồ tập.` });
+  if (isSportyTop(o.top) && (isFormalBottom(bot) || ['heels', 'loafer'].includes(shoes?.subtype))) out.push({ pen: 20, t: 'Áo nỉ/hoodie thể thao không đi với quần tây, váy dài lịch sự hay giày cao gót (suy luận).' });
+  const ref = bot || o.dress;
   if (shoes && ref && !sweat && Math.abs(fOf(shoes) - fOf(ref)) >= 3) out.push({ pen: 12, t: `${cap(label(shoes))} và ${label(ref).toLowerCase()} chênh nhau quá nhiều về độ trang trọng.` });
   return out;
+}
+
+// Công thức được tạp chí / shop Hàn gợi ý: [{bonus, t}]
+export function koreanFormulas(o, temp = 20, occasion = 'choi') {
+  const ps = pieces(o), out = [];
+  const school = occasion === 'hoc';
+  const bot = o.bottom, shoes = o.shoes, outer = o.outer;
+  const tops = ps.filter(p => p.category === 'top');
+  const knit = tops.find(t => ['knit', 'hoodie'].includes(t.subtype) || /len/.test(lname(t)));
+  const sweat = ps.find(isSweatBottom);
+  if (sweat && shoes?.subtype === 'sneaker') out.push({ bonus: 8, t: 'Quần nỉ + sneaker: công thức thể thao chuẩn trên Musinsa và Vogue Korea.' });
+  if (sweat && isFurOrPuffer(outer) && (shoes?.subtype === 'sneaker' || isCozyShoe(shoes))) out.push({ bonus: 6, t: 'Áo phao/áo lông + quần nỉ: kiểu "sporty" mùa đông Musinsa hay gợi ý; thêm mũ len hoặc băng đô là chuẩn.' });
+  if (isSkirt(bot) && isTallBoot(shoes) && school) out.push({ bonus: -6, t: 'Váy + boots cao đẹp nhưng hơi điệu cho ngày đi học, hợp đi chơi, hẹn hò hơn.' });
+  else if (isSkirt(bot) && isTallBoot(shoes)) {
+    if (knit) out.push({ bonus: 10, t: `Áo len dày + ${label(bot).toLowerCase()} + boots cao: bộ ba mùa đông W Korea và Vogue Korea gợi ý, vừa ấm vừa nữ tính.` });
+    else out.push({ bonus: 6, t: 'Chân váy đi boots cao là cách mặc váy mùa đông quen thuộc của con gái Hàn.' });
+  }
+  if (bot?.subtype === 'pleated' && shoes?.subtype === 'sneaker' && temp >= 15) out.push({ bonus: 5, t: 'Chân váy xếp ly ngắn + sneaker: kiểu trẻ trung Allure Korea gợi ý cho ngày mát.' });
+  if (isShortBottom(bot) && temp < 15) {
+    if (ps.some(p => p.subtype === 'tights')) out.push({ bonus: 6, t: 'Có quần tất lót lông: mặc váy ngắn ngày lạnh vẫn ấm.' });
+    else if (!isTallBoot(shoes)) out.push({ bonus: -12, t: `Trời ${temp}°C mà váy/quần ngắn không có boots hay quần tất sẽ lạnh chân. Thêm quần tất lót lông hoặc đổi sang boots.` });
+  }
+  if (bot && bot.subtype === 'jeans' && /ống rộng/.test(lname(bot)) && shoes?.subtype === 'sneaker' && outer && !isTailored(outer)) out.push({ bonus: 5, t: 'Jeans ống rộng + sneaker + áo khoác ngắn: kiểu "heritage" Musinsa hay phối.' });
+  // Đi học: đơn giản, thoải mái (theo ý người dùng 30/11: "đi học thì kết hợp bình thường thôi")
+  if (school) {
+    if (isLongPants(bot) && (shoes?.subtype === 'sneaker' || isCozyShoe(shoes))) out.push({ bonus: 8, t: 'Quần dài + sneaker: gọn gàng, thoải mái đi lại cả ngày ở trường.' });
+    if (['backpack', 'tote'].includes(o.bag?.subtype)) out.push({ bonus: 3, t: `${cap(label(o.bag))} tiện đựng sách vở, laptop.` });
+    const fancy = ps.filter(p => /tweed|\(set\)|bolero/.test(lname(p)) || ['heels', 'clutch', 'handbag'].includes(p.subtype));
+    if (fancy.length) out.push({ bonus: -8 * fancy.length, t: `${fancy.map(p => label(p)).join(', ')} hơi cầu kỳ cho ngày đi học, để dành đi chơi.` });
+    if (ps.length > 6) out.push({ bonus: -5, t: 'Nhiều món quá, đi học nên gọn hơn.' });
+  }
+  const main = [bot || o.dress, outer, tops[0]].filter(Boolean);
+  if (main.length >= 2 && main.every(p => sameTone(p, main[0]))) out.push({ bonus: 5, t: 'Phối cùng tông (tone-on-tone): cách các tạp chí Hàn hay dùng để bộ đồ trông sang và liền mạch.' });
+  return out;
+}
+
+// Áo khoác cần theo nhiệt độ [N10] (nhiệt độ ban ngày)
+export function layerNeed(temp) {
+  if (temp <= 4) return { w: 3, t: `Trời ${temp}°C rất lạnh: cần áo phao hoặc áo khoác dày, thêm khăn.` };
+  if (temp <= 8) return { w: 3, t: `Trời ${temp}°C: cần măng tô dạ, áo lông hoặc áo phao, bên trong áo len.` };
+  if (temp <= 11) return { w: 2, t: `Trời ${temp}°C: trench coat, áo khoác hoặc áo len dày là vừa.` };
+  if (temp <= 16) return { w: 2, t: `Trời ${temp}°C: cardigan, áo khoác mỏng hoặc áo len xếp lớp.` };
+  return { w: 0, t: '' };
 }
 
 // ===== Chấm điểm 1 bộ đồ và viết lời giải thích =====
@@ -232,7 +292,7 @@ export function evaluate(o, ctx) {
     const outerW = o.outer ? wOf(o.outer) : 0;
     if (outerW < 3 && warmMain < 3) { wScore -= outerW ? 0.4 : 0.8; tips.push(`Trời ${cl.temp}°C lạnh, cần áo khoác dày (măng tô, phao) hoặc áo len bên trong.`); }
     else why.push({ k: 'weather', t: `Trời ${cl.temp}°C lạnh: mặc nhiều lớp (layering) giúp ấm mà vẫn có dáng.` });
-    if (o.bottom && ['shorts', 'miniskirt', 'pleated'].includes(o.bottom.subtype)) { wScore -= 0.3; tips.push('Váy/quần ngắn ngày lạnh nên mặc thêm quần tất.'); }
+    if (o.bottom && ['shorts', 'miniskirt', 'pleated'].includes(o.bottom.subtype) && !pieces(o).some(p => p.subtype === 'tights')) { wScore -= 0.3; tips.push('Váy/quần ngắn ngày lạnh nên mặc thêm quần tất.'); }
     if (o.dress) { wScore -= 0.2; tips.push('Mặc đầm ngày lạnh nhớ thêm quần tất và boots.'); }
     if (o.shoes?.subtype === 'boots' && !pieces(o).some(isSweatBottom)) why.push({ k: 'weather', t: 'Boots giữ ấm chân và hợp với đồ mùa lạnh.' });
     if (o.shoes?.subtype === 'sandal') wScore -= 0.4;
@@ -307,7 +367,17 @@ export function evaluate(o, ctx) {
   // ---- 6. ĂN KHỚP CHẤT LIỆU / PHONG CÁCH (trừ thẳng) ----
   const clashes = styleClashes(o);
   for (const c of clashes) { score -= c.pen; tips.unshift('❌ ' + c.t); }
-  if (!clashes.length && pieces(o).some(isSweatBottom) && o.shoes?.subtype === 'sneaker') why.push({ k: 'style', t: 'Quần nỉ đi sneaker: chuẩn kiểu "athleisure" thoải mái mà vẫn gọn gàng khi ra đường.' });
+  for (const f of koreanFormulas(o, cl.temp ?? 20, ctx.occasion)) {
+    score += f.bonus;
+    if (f.bonus > 0) why.unshift({ k: 'style', t: '🇰🇷 ' + f.t }); else tips.unshift('❌ ' + f.t);
+  }
+  // Lớp áo theo nhiệt độ [N10]
+  const need = layerNeed(cl.temp ?? 20);
+  if (need.w) {
+    const ow = o.outer ? wOf(o.outer) : 0, tw = o.top ? wOf(o.top) : o.dress ? wOf(o.dress) : 1;
+    if (ow < need.w && !(need.w === 2 && tw >= 3)) { score -= ow ? 8 : 15; tips.unshift('🧥 ' + need.t); }
+  }
+  if ((cl.temp ?? 20) >= 12 && o.outer && (o.outer.subtype === 'puffer' || /phao/.test(lname(o.outer)))) { score -= 8; tips.push(`Trời ${cl.temp}°C mặc áo phao sẽ nóng, áo khoác mỏng hơn là vừa.`); }
   // điểm tối đa thực tế: bộ không có lỗi gì mới vượt 90
   if (clashes.length) score = Math.min(score, 55);
 
@@ -325,7 +395,7 @@ export function evaluate(o, ctx) {
 
   // Nén thang điểm: trên 60 tăng chậm lại, 90+ chỉ dành cho bộ thật sự chuẩn
   if (score > 60) score = 60 + (score - 60) * 0.7;
-  return { score: Math.round(Math.max(0, Math.min(100, score))), why: dedupe(why), tips: [...new Set(tips)].slice(0, 4), clashes };
+  return { score: Math.round(Math.max(0, Math.min(98, score))), why: dedupe(why), tips: [...new Set(tips)].slice(0, 4), clashes };
 }
 
 const clamp = x => Math.max(0, Math.min(1, x));
@@ -340,6 +410,7 @@ export function generate(items, ctx, limit = 6) {
   const by = c => items.filter(i => i.category === c && isAvailable(i));
   const tops = by('top'), bottoms = by('bottom'), dresses = by('dress');
   let outers = by('outer'), shoes = by('shoes'), bags = by('bag');
+  const accs = by('acc').filter(a => ['tights', 'scarf'].includes(a.subtype));
   const anchor = ctx.anchorId ? items.find(i => i.id === ctx.anchorId) : null;
 
   const bases = [];
@@ -363,17 +434,22 @@ export function generate(items, ctx, limit = 6) {
     const forceOuter = anchor?.category === 'outer' || lvl === 'cold';
     o = bestAdd(o, 'outer', outers, ctx, !forceOuter);
     o = bestAdd(o, 'bag', bags, ctx, true);
+    if (!o.acc) o = bestAdd(o, 'acc', accs, ctx, true); // quần tất, khăn khi trời lạnh
     const ev = evaluate(o, ctx);
     results.push({ ...o, ...ev, key: outfitKey(o) });
   }
   results.sort((a, b) => b.score - a.score);
   // đa dạng: không lặp áo/đầm trong danh sách đầu
-  const out = [], seenMain = new Map();
+  const out = [], seenMain = new Map(), seenBot = new Map();
+  const anchorBot = anchor?.category === 'bottom';
   for (const r of results) {
     const k = (r.top || r.dress).id + (anchor && ['top', 'dress'].includes(anchor.category) ? (r.bottom?.id || '') : '');
     const c = seenMain.get(k) || 0;
     if (c >= 1 && out.length < limit) continue;
-    seenMain.set(k, c + 1);
+    const bk = r.bottom?.id || r.dress?.id; // không để 1 quần/váy chiếm hết danh sách
+    if (!anchorBot && (seenBot.get(bk) || 0) >= 2) continue;
+    if (!anchorBot && isSweatBottom(r.bottom) && out.filter(x => isSweatBottom(x.bottom)).length >= 3) continue; // tối đa 3 bộ quần nỉ
+    seenMain.set(k, c + 1); seenBot.set(bk, (seenBot.get(bk) || 0) + 1);
     out.push(r);
     if (out.length >= limit) break;
   }

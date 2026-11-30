@@ -52,12 +52,21 @@ const STYLIST_EXAMPLES = `VÍ DỤ BỘ ĐẸP (chỉ để học cách phối, 
 - Ngày lạnh nhẹ 10–15°C, tông kem/nâu ấm: trench coat be + cardigan len nâu mặc trong + áo cổ lọ trắng + quần suông kem + sneaker be + balo kem. Vì sao đẹp: cả bộ 1 tông ấm từ đậm tới nhạt, nhiều lớp mỏng chồng nhau vừa ấm vừa có chiều sâu, giày và túi lặp lại màu quần áo nên nhìn liền mạch.
 - Ngày lạnh 3–9°C, tông xanh than/xám: măng tô dạ xanh than + áo len xanh tím buộc eo + chân váy xếp ly xám + quần tất lót lông + boots đen + balo xám. Vì sao đẹp: tông lạnh đồng bộ, áo dài phủ chân váy ngắn tạo dáng chữ A cân đối, quần tất và boots giữ ấm chân khi mặc váy.
 - Ngày mát 16–21°C đi chơi: áo len cộc tay pastel + chân váy midi + giày búp bê + túi tote nhỏ, khoác cardigan mỏng. Vì sao đẹp: 1 màu nhấn nhẹ trên nền trung tính, phần dưới dài và thanh giúp dáng cao hơn.
-CẤM KỴ (tuyệt đối không phối, người Hàn nhìn sẽ thấy rất kỳ):
-- Quần nỉ / quần jogger / quần thể thao KHÔNG đi với boots (kể cả boots ngắn hay cao bắp chân), giày da, giày Mary Jane, giày búp bê, loafer, cao gót. Quần nỉ chỉ đi với sneaker (hoặc giày lót lông).
-- Quần nỉ KHÔNG khoác áo măng tô, áo dạ, áo tweed, blazer, trench coat. Quần nỉ chỉ khoác áo phao, áo lông cừu, hoodie khoá kéo, áo gió.
-- Quần nỉ KHÔNG đi với túi xách da lịch sự; dùng balo hoặc túi vải.
-- Áo nỉ / hoodie KHÔNG đi với quần tây, chân váy dài lịch sự, cao gót.
-- Đồ thể thao và đồ lịch sự không trộn trong cùng 1 bộ, trừ khi là sneaker đi với váy hoặc jeans.
+CÁCH PHỐI CỦA GIỚI TRẺ HÀN (theo Vogue Korea, W Korea, Allure Korea, Musinsa):
+- Quần nỉ / jogger / track pants: đi SNEAKER (hoặc boots lót lông kiểu UGG). Khoác áo phao, áo lông, áo da; thêm mũ len. Nếu khoác măng tô/blazer thì phải cùng tông màu với quần và vẫn đi sneaker.
+- Chân váy (ngắn, xếp ly, midi) + áo len dày + boots cao: bộ ba mùa đông kinh điển. Váy ngắn ngày dưới 15°C phải có boots cao hoặc quần tất lót lông.
+- Chân váy xếp ly ngắn + áo thun/áo len mỏng + sneaker: ngày mát.
+- Jeans ống rộng + áo khoác ngắn (da, khoác jean, lông) + sneaker.
+- Quần dài ống rộng KHÔNG đi boots cao bắp chân (gấu quần lửng lơ ở cổ boots); boots cao để dành cho váy.
+- Phối cùng tông (tone-on-tone: kem-be-nâu, xám-đen, xanh than-xám) để trông sang.
+- Lớp áo theo nhiệt độ ban ngày: ≤4°C áo phao/áo dày + khăn; 5–8°C măng tô dạ, áo lông hoặc phao + áo len; 9–11°C trench, áo khoác, áo len dày; 12–16°C cardigan, áo khoác mỏng, áo len.
+THEO DỊP:
+- ĐI HỌC: đơn giản, thoải mái, đi lại cả ngày. Ưu tiên quần dài (jeans, quần nỉ, quần ống rộng) + áo len/áo thun/hoodie + áo khoác ấm + sneaker + balo hoặc tote. Hạn chế đồ tweed, đồ set, váy + boots cao, cao gót, túi xách da.
+- ĐI CHƠI, HẸN HÒ: mới dùng các kiểu phối điệu như chân váy + áo len dày + boots cao, đồ tweed, phối nhiều lớp.
+CẤM KỴ:
+- Quần nỉ + boots da, giày búp bê, Mary Jane, loafer, cao gót. Quần nỉ + túi da lịch sự.
+- Legging mặc thay quần ra đường.
+- Áo nỉ/hoodie + quần tây, chân váy dài lịch sự, cao gót.
 NGUYÊN TẮC: tối đa 3 nhóm màu trong 1 bộ; 1 món nổi bật, còn lại làm nền; giày/túi lặp lại 1 màu trong bộ; không mặc 2 món hoạ tiết cùng lúc; lạnh dưới 10°C phải có áo khoác dày (măng tô/phao/lông cừu) và giày kín (boots, giày lót lông, sneaker); mặc váy ngắn khi trời dưới 15°C thì thêm quần tất nếu tủ có; trời mưa tránh giày vải sáng màu và đồ da lộn nếu có lựa chọn khác; đi học ưu tiên balo hoặc tote; hẹn hò/dự tiệc nữ tính, thanh lịch hơn.`;
 
 function itemLine(it) {
