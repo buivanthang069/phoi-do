@@ -191,3 +191,66 @@ pre.prompt { white-space: pre-wrap; font: .85rem/1.5 system-ui, -apple-system, "
 .st-row { display: flex; gap: 8px; margin: 6px 0; }
 .st-row span { flex: 1; text-align: center; padding: 8px 4px; border-radius: 12px; background: var(--chip); font-size: .85rem; }
 .st-row b { display: block; font-size: 1.3rem; }
+.pref { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 6px 4px 12px; border-radius: 999px; font-size: .82rem; font-weight: 700; }
+.pref button { width: 26px; height: 26px; border-radius: 50%; border: 0; background: #fff; font: inherit; font-weight: 900; font-size: .7rem; cursor: pointer; color: inherit; }
+.pref.avoid { background: #ffe4e4; color: #a61e3a; }
+.pref.love { background: #ddf5ec; color: #1f7a55; }
+.item.sel { border: 2px solid var(--pri); background: var(--pri-2); }
+.real-ph { aspect-ratio: 3 / 4; max-height: 46vh; margin: 0 auto 4px; border-radius: 24px; background: linear-gradient(160deg, var(--pri-2), var(--chip)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 16px; color: var(--muted); }
+.real-ph b { color: var(--ink); }
+.alt-box { margin-top: 12px; padding: 12px; border: 1.5px dashed var(--line); border-radius: 18px; background: var(--card); }
+.alt-box summary { font-weight: 800; cursor: pointer; }
+.btn:disabled { opacity: .55; }
+
+/* ===== GIAO DIỆN CUTE (bản 19): 3 bảng màu đổi được ở tab Tôi ===== */
+:root, :root[data-palette="pink"] {
+  --bg: #fff5f8; --card: #ffffff; --ink: #4a2b38; --muted: #8a6575; --line: #f7d3e1;
+  --pri: #d6336c; --pri-2: #ffe1ec; --chip: #fff0f5; --accent: #efe4ff; --accent-ink: #6b3fb5;
+  --shadow: 0 6px 18px rgba(214, 51, 108, .09); --r: 24px;
+}
+:root[data-palette="latte"] {
+  --bg: #f8f1e7; --card: #fffdf9; --ink: #4b3626; --muted: #7d6754; --line: #e8d9c6;
+  --pri: #7a4e2d; --pri-2: #eadbc8; --chip: #f3eadd; --accent: #eef0df; --accent-ink: #5e6b3a;
+  --shadow: 0 4px 14px rgba(122, 78, 45, .08); --r: 20px;
+}
+:root[data-palette="mint"] {
+  --bg: #f1fbf6; --card: #ffffff; --ink: #24443a; --muted: #557568; --line: #cdede0;
+  --pri: #1e8a66; --pri-2: #d9f4e8; --chip: #eaf8f1; --accent: #e3f0ff; --accent-ink: #2b5d9c;
+  --shadow: 0 6px 18px rgba(30, 138, 102, .09); --r: 24px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-palette="pink"], :root:not([data-theme="light"]):not([data-palette]) { --bg: #21151b; --card: #2d1d25; --ink: #fbe9f0; --muted: #c9a7b6; --line: #4a2c3a; --pri: #ff7aa8; --pri-2: #4d2536; --chip: #3a2430; --accent: #3a2d52; --accent-ink: #d8c4ff; --shadow: none; }
+  :root:not([data-theme="light"])[data-palette="latte"] { --bg: #1e1813; --card: #2a221b; --ink: #f4e9dc; --muted: #c2ad97; --line: #44372b; --pri: #d9a679; --pri-2: #4a3828; --chip: #352a21; --accent: #3a3d2a; --accent-ink: #dfe5b8; --shadow: none; }
+  :root:not([data-theme="light"])[data-palette="mint"] { --bg: #111d19; --card: #192a24; --ink: #e3f6ee; --muted: #9cc2b3; --line: #2a4339; --pri: #4fd1a1; --pri-2: #1f3d32; --chip: #20342c; --accent: #233348; --accent-ink: #b9d6ff; --shadow: none; }
+}
+body { font-family: "Nunito", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+h1 { font-weight: 900; }
+h2, h3, .sec { font-weight: 800; }
+.card { border-radius: var(--r); border-color: transparent; box-shadow: var(--shadow); }
+.btn { font-weight: 800; border-width: 1.5px; }
+.btn.primary { box-shadow: 0 6px 14px color-mix(in srgb, var(--pri) 30%, transparent); }
+.btn.big { min-height: 56px; font-size: 1.08rem; }
+.chip { border-width: 1.5px; font-weight: 700; background: var(--card); }
+.weather { border-radius: 22px; background: linear-gradient(135deg, var(--pri-2), var(--accent)); }
+.tag { background: var(--accent); color: var(--accent-ink); font-weight: 800; }
+.item { border-radius: 20px; border-color: transparent; box-shadow: var(--shadow); }
+.sheet { border-radius: 30px 30px 0 0 !important; }
+.tabbar { left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); border: 0; border-radius: 26px; box-shadow: 0 8px 24px rgba(0, 0, 0, .12); padding-bottom: 0; }
+.tabbar button { padding: 9px 2px 9px; font-weight: 700; border-radius: 20px; margin: 4px 2px; }
+.tabbar button.on { background: var(--pri-2); }
+body { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.hero h1::after { content: " ♡"; color: var(--pri); }
+.palette-opt { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; margin-top: 8px; padding: 10px 14px; border-radius: 20px; border: 2px solid var(--line); background: var(--card); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.palette-opt.on { border-color: var(--pri); background: var(--pri-2); }
+.palette-opt .dots { display: flex; gap: 4px; }
+.palette-opt .dots i { width: 24px; height: 24px; border-radius: 50%; display: block; }
+.palette-opt small { display: block; color: var(--muted); }
+.palette-opt em { margin-left: auto; font-style: normal; font-weight: 800; color: var(--pri); font-size: .85rem; }
+/* Gợi ý nên mua thêm */
+.buy-card h3 { margin: 0 0 4px; }
+.buy-item { padding: 12px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.buy-item:first-of-type { border-top: 0; }
+.buy-item p { margin: 0; }
+.badge-gain { flex: none; background: var(--pri-2); color: var(--pri); font-weight: 900; border-radius: 999px; padding: 3px 10px; font-size: .85rem; }
+.card.soft { background: var(--pri-2); box-shadow: none; margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.pre { white-space: pre-line; line-height: 1.5; }

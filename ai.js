@@ -1,7 +1,8 @@
 // TUỲ CHỌN: nhận diện đồ bằng Google Gemini (key miễn phí ở aistudio.google.com). App vẫn chạy đầy đủ khi không có key.
-import { SUBTYPES, COLORS, STYLES, CATEGORIES as CATS, subtypeOf as stOf, colorById as colOf, styleName as stName } from './data.js';
+import { callGemini, textOf } from './gemini.js';
+import { SUBTYPES, COLORS, STYLES, CATEGORIES as CATS, subtypeOf as stOf, colorById as colOf, styleName as stName, lengthOf } from './data.js';
 
-export async function aiTag(dataUrl, key, model = 'gemini-2.5-flash') {
+export async function aiTag(dataUrl, key, model = 'auto') {
   const [meta, b64] = dataUrl.split(',');
   const mime = meta.match(/data:(.*?);/)?.[1] || 'image/png';
   const opts = Object.entries(SUBTYPES).map(([c, l]) => `${c}: ${l.map(s => s.id).join(', ')}`).join('\n');
@@ -11,17 +12,11 @@ export async function aiTag(dataUrl, key, model = 'gemini-2.5-flash') {
  "color": một trong [${COLORS.map(c => c.id).join(',')}],
  "styles": tối đa 3 id trong [${STYLES.map(s => s.id).join(',')}],
  "name": tên ngắn tiếng Việt, ví dụ "Áo sơ mi trắng cổ bèo"}`;
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
-      generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
-    }),
+  const { json: j } = await callGemini(key, 'text', model, {
+    contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mime, data: b64 } }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.2 },
   });
-  if (!r.ok) throw new Error('Gemini lỗi ' + r.status + ': ' + (await r.text()).slice(0, 160));
-  const j = await r.json();
-  const text = j.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '{}';
+  const text = textOf(j) || '{}';
   return JSON.parse(text.replace(/```json|```/g, ''));
 }
 
@@ -33,13 +28,8 @@ export async function dailyAdvice(key, model, info) {
     `Bộ đồ đã chọn: ${info.outfit}.`,
     'Viết tối đa 3 câu ngắn: (1) bộ này có hợp thời tiết không, (2) 1 mẹo phối cho trẻ trung hơn (phụ kiện, cách xắn tay, màu giày…), (3) nếu cần thì nên khoác thêm hoặc bỏ món gì. Chỉ viết văn bản thường, không markdown, không gạch đầu dòng.',
   ].join('\n');
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-2.5-flash'}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 1000 } }),
-  });
-  if (!r.ok) throw new Error('Gemini lỗi ' + r.status);
-  const j = await r.json();
-  const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
+  const { json: j } = await callGemini(key, 'text', model, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 1000 } });
+  const text = textOf(j).trim();
   if (!text) throw new Error('Gemini không trả lời');
   return text;
 }
@@ -63,6 +53,7 @@ CÁCH PHỐI CỦA GIỚI TRẺ HÀN (theo Vogue Korea, W Korea, Allure Korea, M
 THEO DỊP:
 - ĐI HỌC: đơn giản, thoải mái, đi lại cả ngày. Ưu tiên quần dài (jeans, quần nỉ, quần ống rộng) + áo len/áo thun/hoodie + áo khoác ấm + sneaker + balo hoặc tote. Hạn chế đồ tweed, đồ set, váy + boots cao, cao gót, túi xách da.
 - ĐI CHƠI, HẸN HÒ: mới dùng các kiểu phối điệu như chân váy + áo len dày + boots cao, đồ tweed, phối nhiều lớp.
+GU RIÊNG CỦA NGƯỜI MẶC (quan trọng nhất, phải tuân theo): cột "KHÔNG phối với" và "gu" trong tủ đồ là do chính người mặc đặt. Tuyệt đối không ghép các cặp đó. Ưu tiên các cặp "thích phối với".
 CẤM KỴ:
 - Quần nỉ + boots da, giày búp bê, Mary Jane, loafer, cao gót. Quần nỉ + túi da lịch sự.
 - Legging mặc thay quần ra đường.
@@ -70,10 +61,15 @@ CẤM KỴ:
 NGUYÊN TẮC: tối đa 3 nhóm màu trong 1 bộ; 1 món nổi bật, còn lại làm nền; giày/túi lặp lại 1 màu trong bộ; không mặc 2 món hoạ tiết cùng lúc; lạnh dưới 10°C phải có áo khoác dày (măng tô/phao/lông cừu) và giày kín (boots, giày lót lông, sneaker); mặc váy ngắn khi trời dưới 15°C thì thêm quần tất nếu tủ có; trời mưa tránh giày vải sáng màu và đồ da lộn nếu có lựa chọn khác; đi học ưu tiên balo hoặc tote; hẹn hò/dự tiệc nữ tính, thanh lịch hơn.`;
 
 function itemLine(it) {
-  const st = stOf(it);
+  const st = stOf(it), L = lengthOf(it);
+  const extra = [
+    L ? `dài: ${L.vi}` : '', it.sizeNote ? `kích thước: ${it.sizeNote}` : '', it.material ? `chất liệu: ${it.material}` : '',
+    it.avoidWith?.length ? `KHÔNG phối với: ${it.avoidWith.join(', ')}` : '', it.loveWith?.length ? `thích phối với: ${it.loveWith.join(', ')}` : '',
+    it.styleNote ? `gu: ${it.styleNote}` : '',
+  ].filter(Boolean).join('; ');
   return [it.id, CATS[it.category]?.name || it.category, st.name, colOf(it.color).name,
     it.name || '', (it.styles || []).map(stName).join('/'),
-    `ấm ${it.warmth ?? st.w}/3`, `trang trọng ${it.formality ?? st.f}/5`].join(' | ');
+    `ấm ${it.warmth ?? st.w}/3`, `trang trọng ${it.formality ?? st.f}/5`, extra].filter(Boolean).join(' | ');
 }
 
 export function buildPickPrompt({ items, weather, occasion, profile = {}, anchor, avoidIds = [], avoidOutfits = [], count = 3 }) {
@@ -138,20 +134,30 @@ export function parsePick(text) {
 
 export async function geminiPick(key, model, info, fetchFn = fetch) {
   const prompt = buildPickPrompt(info);
-  const r = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-2.5-flash'}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.8, maxOutputTokens: 4096,
-        responseMimeType: 'application/json', responseSchema: PICK_SCHEMA,
-        thinkingConfig: { thinkingBudget: 1024 },
-      },
-    }),
-  });
-  if (!r.ok) throw new Error('Gemini lỗi ' + r.status + ': ' + (await r.text()).slice(0, 160));
-  const j = await r.json();
-  const text = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+  const { json: j } = await callGemini(key, 'text', model, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.8, maxOutputTokens: 4096,
+      responseMimeType: 'application/json', responseSchema: PICK_SCHEMA,
+      thinkingConfig: { thinkingBudget: 1024 },
+    },
+  }, { fetchFn });
+  const text = textOf(j);
   if (!text) throw new Error('Gemini không trả lời');
   return parsePick(text);
+}
+
+// Gợi ý nên mua thêm: app đã tính sẵn món nào phối thêm được nhiều bộ, Gemini viết lời khuyên dễ hiểu
+export async function shopAdvice(key, model, info) {
+  const prompt = [
+    'Bạn là stylist trẻ, rành thời trang giới trẻ Hàn Quốc và các app bán đồ giá phải chăng (Musinsa, 29CM, Zigzag, Ably). Nói tiếng Việt tự nhiên, xưng "mình", gọi "bạn".',
+    `Người dùng là nữ sinh viên, đang sống ở ${info.city}. Thời tiết tuần tới: ${info.weather}. Hay đi: ${info.occasions}.`,
+    `Tủ đồ hiện có (${info.count} món): ${info.summary}.`,
+    `App đã tính thử: nếu mua thêm các món sau thì phối thêm được số bộ đẹp mới như sau: ${info.computed}.`,
+    'Hãy viết 3 đến 5 gợi ý nên mua, ưu tiên món giúp phối thêm nhiều bộ, hợp thời tiết và hợp đi học. Mỗi gợi ý 1 dòng, dạng: "Tên món (màu, kiểu cụ thể): vì sao nên mua, phối với món nào đang có". Có thể gợi ý món ngoài danh sách app tính nếu thật sự thiếu. Cuối cùng 1 dòng: món nào KHÔNG cần mua thêm vì đã có đủ. Chỉ viết văn bản thường, không markdown, không dấu *.',
+  ].join('\n');
+  const { json: j } = await callGemini(key, 'text', model, { contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 1500 } });
+  const text = textOf(j).trim();
+  if (!text) throw new Error('Gemini không trả lời');
+  return text;
 }

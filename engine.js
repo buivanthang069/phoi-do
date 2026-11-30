@@ -66,6 +66,11 @@ export function fromIds(ids, items) {
   const ok = o.dress || (o.top && o.bottom);
   return ok ? o : null;
 }
+// Bộ người dùng đã bấm "Không thích": không bao giờ gợi ý lại (so theo áo/quần/đầm/áo khoác/giày)
+let BANNED = [];
+export const banCore = o => ['top', 'bottom', 'dress', 'outer', 'shoes'].map(k => o[k]?.id).filter(Boolean);
+export function setBanned(list) { BANNED = (list || []).map(b => b.ids || b); }
+export const isBanned = o => { const ids = new Set(pieces(o).map(p => p.id)); return BANNED.some(b => b.length && b.every(id => ids.has(id))); };
 export const outfitKey = o => pieces(o).map(p => p.id).sort().join('|');
 
 function hueDiff(a, b) {
@@ -113,7 +118,7 @@ const isLegging = p => /legging/.test(lname(p));
 export const isSweatBottom = p => !!p && p.category === 'bottom' && !isLegging(p) && (p.subtype === 'jogger' || /nỉ|jogger|thể thao|jogging/.test(lname(p)));
 const isSportyTop = p => !!p && (p.subtype === 'hoodie' || (p.category === 'top' && /nỉ|hoodie/.test(lname(p))));
 const isCozyShoe = p => !!p && /lót lông|ugg|bông/.test(lname(p));
-const isTallBoot = p => !!p && p.subtype === 'boots' && !/cổ ngắn|cổ thấp|ankle/.test(lname(p));
+const isTallBoot = p => !!p && p.subtype === 'boots' && (p.len ? ['midcalf', 'belowknee', 'overknee'].includes(p.len) : !/cổ ngắn|cổ thấp|ankle/.test(lname(p)));
 const isTailored = p => !!p && p.category === 'outer' && (['coat', 'blazer'].includes(p.subtype) || /dạ|tweed|măng tô|trench|blazer|vest/.test(lname(p)));
 const isFurOrPuffer = p => !!p && p.category === 'outer' && (['puffer', 'zipup', 'windbreaker'].includes(p.subtype) || /lông|phao|da biker|da lộn/.test(lname(p)));
 const isDressyBag = p => !!p && p.category === 'bag' && (['handbag', 'clutch'].includes(p.subtype) || /túi da/.test(lname(p)));
@@ -127,6 +132,11 @@ const sameTone = (a, b) => a && b && (a.color === b.color || (TONE[a.color] && T
 // Lỗi phối: [{pen: điểm trừ, t: lời giải thích}]
 export function styleClashes(o) {
   const ps = pieces(o), out = [];
+  // Gu riêng do người dùng đặt trên từng món: luôn được tôn trọng trước tiên
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+    const a = ps[i], b = ps[j];
+    if (a.avoidWith?.includes(b.id) || b.avoidWith?.includes(a.id)) out.push({ pen: 60, t: `Bạn đã đặt: không phối ${label(a)} với ${label(b)}.` });
+  }
   const bot = o.bottom, shoes = o.shoes;
   const outers = ps.filter(p => p.category === 'outer');
   const sweat = ps.find(isSweatBottom);
@@ -159,6 +169,10 @@ export function koreanFormulas(o, temp = 20, occasion = 'choi') {
   const tops = ps.filter(p => p.category === 'top');
   const knit = tops.find(t => ['knit', 'hoodie'].includes(t.subtype) || /len/.test(lname(t)));
   const sweat = ps.find(isSweatBottom);
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+    const a = ps[i], b = ps[j];
+    if (a.loveWith?.includes(b.id) || b.loveWith?.includes(a.id)) out.push({ bonus: 10, t: `Đúng gu bạn: ${label(a)} đi với ${label(b)}.` });
+  }
   if (sweat && shoes?.subtype === 'sneaker') out.push({ bonus: 8, t: 'Quần nỉ + sneaker: công thức thể thao chuẩn trên Musinsa và Vogue Korea.' });
   if (sweat && isFurOrPuffer(outer) && (shoes?.subtype === 'sneaker' || isCozyShoe(shoes))) out.push({ bonus: 6, t: 'Áo phao/áo lông + quần nỉ: kiểu "sporty" mùa đông Musinsa hay gợi ý; thêm mũ len hoặc băng đô là chuẩn.' });
   if (isSkirt(bot) && isTallBoot(shoes) && school) out.push({ bonus: -6, t: 'Váy + boots cao đẹp nhưng hơi điệu cho ngày đi học, hợp đi chơi, hẹn hò hơn.' });
@@ -395,6 +409,7 @@ export function evaluate(o, ctx) {
 
   // Nén thang điểm: trên 60 tăng chậm lại, 90+ chỉ dành cho bộ thật sự chuẩn
   if (score > 60) score = 60 + (score - 60) * 0.7;
+  tips.sort((x, y) => (y.includes('Bạn đã đặt') ? 1 : 0) - (x.includes('Bạn đã đặt') ? 1 : 0));
   return { score: Math.round(Math.max(0, Math.min(98, score))), why: dedupe(why), tips: [...new Set(tips)].slice(0, 4), clashes };
 }
 
@@ -435,6 +450,7 @@ export function generate(items, ctx, limit = 6) {
     o = bestAdd(o, 'outer', outers, ctx, !forceOuter);
     o = bestAdd(o, 'bag', bags, ctx, true);
     if (!o.acc) o = bestAdd(o, 'acc', accs, ctx, true); // quần tất, khăn khi trời lạnh
+    if (isBanned(o)) continue;
     const ev = evaluate(o, ctx);
     results.push({ ...o, ...ev, key: outfitKey(o) });
   }
@@ -555,3 +571,60 @@ export function shoppingSuggestions(items, { profile = {}, anchor = null, foreca
 
 const shopLink = q => `https://shopee.vn/search?keyword=${encodeURIComponent(q.replace(/hoặc.*$/i, '').trim())}`;
 export { label as itemLabel };
+
+// ===== GỢI Ý NÊN MUA THÊM (tính thật: thêm món này vào tủ thì phối thêm được bao nhiêu bộ đẹp) =====
+// Danh sách món cơ bản giới trẻ Hàn hay có (Musinsa, 29CM, Vogue Korea). ko = từ khoá tìm trên Musinsa.
+export const BUY_CATALOG = [
+  { name: 'Quần jeans ống suông xanh nhạt', category: 'bottom', subtype: 'jeans', color: 'skyblue', len: 'ankle', styles: ['basic', 'street'], ko: '와이드 데님 팬츠 연청', desc: 'Xanh nhạt (연청), ống suông dài chấm mắt cá, cạp cao.' },
+  { name: 'Quần jeans ống rộng xanh đậm', category: 'bottom', subtype: 'jeans', color: 'denim', len: 'ankle', styles: ['basic', 'street'], ko: '와이드 데님 팬츠 진청', desc: 'Xanh đậm (진청), ống rộng, chất dày đứng form.' },
+  { name: 'Quần ống rộng màu be', category: 'bottom', subtype: 'wide', color: 'beige', len: 'ankle', styles: ['basic', 'minimal'], ko: '와이드 슬랙스 베이지', desc: 'Vải tuyết mưa hoặc vải len mỏng, cạp chun sau cho thoải mái.' },
+  { name: 'Chân váy dài xếp ly màu kem', category: 'bottom', subtype: 'midiskirt', color: 'cream', len: 'midi', styles: ['feminine', 'minimal'], ko: '롱 플리츠 스커트 아이보리', desc: 'Dài qua bắp chân, xếp ly nhỏ, đi với áo len và sneaker.' },
+  { name: 'Chân váy jean dáng chữ A', category: 'bottom', subtype: 'miniskirt', color: 'denim', len: 'mini', styles: ['street', 'basic'], ko: '데님 미니 스커트', desc: 'Xanh vừa, dài trên gối, đi với quần tất và boots.' },
+  { name: 'Đầm len dáng dài màu xám', category: 'dress', subtype: 'casualdress', color: 'grey', len: 'midi', warmth: 3, styles: ['minimal', 'feminine'], ko: '니트 롱 원피스 그레이', desc: 'Len gân dáng suông dài, mặc một mình hoặc khoác măng tô.' },
+  { name: 'Áo khoác jean xanh', category: 'outer', subtype: 'denimjk', color: 'denim', len: 'waist', styles: ['street', 'basic'], ko: '데님 자켓', desc: 'Xanh vừa, dáng ngắn ngang hông, khoác ngoài áo len hoặc hoodie.' },
+  { name: 'Áo phao ngắn màu kem', category: 'outer', subtype: 'puffer', color: 'cream', len: 'waist', styles: ['street', 'basic'], ko: '숏패딩 아이보리', desc: 'Dáng ngắn (숏패딩) ngang hông, đi được cả váy lẫn quần nỉ.' },
+  { name: 'Áo hoodie xám', category: 'top', subtype: 'hoodie', color: 'grey', len: 'hip', styles: ['street', 'basic'], ko: '후드티 그레이', desc: 'Xám tro, form rộng vừa, mặc trong áo khoác jean hoặc áo phao.' },
+  { name: 'Áo len cổ lọ đen', category: 'top', subtype: 'knit', color: 'black', len: 'waist', styles: ['minimal', 'basic'], ko: '터틀넥 니트 블랙', desc: 'Len mỏng ôm vừa, mặc trong măng tô, blazer, cardigan.' },
+  { name: 'Áo sơ mi kẻ sọc xanh', category: 'top', subtype: 'shirt', color: 'skyblue', len: 'hip', styles: ['basic', 'minimal'], ko: '스트라이프 셔츠', desc: 'Sọc xanh trắng, form rộng, mặc trong áo len hoặc để ngoài quần.' },
+  { name: 'Áo thun dài tay trắng', category: 'top', subtype: 'tshirt', color: 'white', len: 'waist', styles: ['basic'], ko: '긴팔 티셔츠 화이트', desc: 'Cotton dày, mặc lót trong áo len, cardigan, hoodie zip.' },
+  { name: 'Boots cổ ngắn màu nâu', category: 'shoes', subtype: 'boots', color: 'brown', len: 'ankle', styles: ['minimal', 'feminine'], ko: '앵클부츠 브라운', desc: 'Cổ ngắn ngang mắt cá, đế thấp. Khác boots đen cao bắp chân: đi được với quần dài.' },
+  { name: 'Giày Mary Jane đen', category: 'shoes', subtype: 'flats', color: 'black', len: 'low', styles: ['feminine'], ko: '메리제인 블랙', desc: 'Da đen mũi tròn có quai, đi với váy và tất trắng hoặc quần tất.' },
+  { name: 'Túi đeo chéo nhỏ màu đen', category: 'bag', subtype: 'crossbody', color: 'black', styles: ['basic', 'street'], ko: '크로스백 블랙', desc: 'Túi nhỏ đeo chéo, đủ điện thoại và ví, để đi chơi.' },
+  { name: 'Quần tất đen lót lông', category: 'acc', subtype: 'tights', color: 'black', styles: ['basic'], ko: '기모 스타킹 블랙', desc: 'Lót lông mỏng, để mặc váy ngắn những ngày dưới 10°C.' },
+  { name: 'Khăn len màu kem', category: 'acc', subtype: 'scarf', color: 'cream', styles: ['basic', 'minimal'], ko: '머플러 아이보리', desc: 'Len mềm dài, quấn hở cổ, sáng mặt hơn khăn xám.' },
+];
+const sameKind = (a, b) => a.category === b.category && a.subtype === b.subtype && a.color === b.color;
+export const GOOD_SCORE = 80;
+const goodOf = list => list.filter(o => o.score >= GOOD_SCORE && !styleClashes(o).some(c => c.pen >= 25));
+
+// ctxs: [{ occasion, climate, label }]. Trả về [{ ...món, gain, byCtx, examples, reason }] xếp theo số bộ mới.
+export function buyAdvice(items, { profile = {}, ctxs = [], limit = 6 } = {}) {
+  const pool = items.filter(i => !['stored', 'fix'].includes(i.condition)).map(i => ({ ...i, laundry: 'clean' }));
+  const run = (list, ctx) => goodOf(generate(list, { ...ctx, profile }, 9999));
+  const baseLists = ctxs.map(ctx => run(pool, ctx));
+  const base = baseLists.map(l => new Set(l.map(o => o.key)));
+  // món đang khó phối: áo/quần/váy/đầm gần như không có bộ đẹp nào
+  const uses = {}; baseLists.flat().forEach(o => pieces(o).forEach(p => { uses[p.id] = (uses[p.id] || 0) + 1; }));
+  const hard = pool.filter(i => ['top', 'bottom', 'dress'].includes(i.category) && (uses[i.id] || 0) <= 1);
+  const hardIds = new Set(hard.map(i => i.id));
+  const out = [];
+  for (const c of BUY_CATALOG) {
+    if (pool.some(i => sameKind(i, c))) continue;
+    const cand = { ...c, id: '__buy_' + c.subtype + '_' + c.color, laundry: 'clean' };
+    const all = [...pool, cand];
+    let gain = 0; const byCtx = [], examples = [], saved = new Set();
+    ctxs.forEach((ctx, k) => {
+      const good = run(all, ctx).filter(o => pieces(o).some(p => p.id === cand.id) && !base[k].has(o.key));
+      byCtx.push({ label: ctx.label, n: good.length });
+      gain += good.length;
+      good.forEach(o => pieces(o).forEach(p => { if (hardIds.has(p.id)) saved.add(p.id); }));
+      for (const o of good.slice(0, 2)) examples.push(pieces(o).filter(p => p.id !== cand.id && MAIN.concat('shoes').includes(p.category)).map(label).join(' + '));
+    });
+    const savedNames = pool.filter(i => saved.has(i.id)).map(label);
+    if (gain) out.push({ ...c, gain, byCtx, saved: savedNames, rank: gain + savedNames.length * 6, examples: [...new Set(examples)].slice(0, 3), link: `https://www.musinsa.com/search/goods?keyword=${encodeURIComponent(c.ko)}` });
+  }
+  out.sort((a, b) => b.rank - a.rank);
+  const pick = [], perCat = {};   // tối đa 2 món mỗi loại để gợi ý đa dạng
+  for (const x of out) { if ((perCat[x.category] || 0) >= 2) continue; perCat[x.category] = (perCat[x.category] || 0) + 1; pick.push(x); if (pick.length >= limit) break; }
+  return { before: base.map(s => s.size), hard: hard.map(label), list: pick };
+}

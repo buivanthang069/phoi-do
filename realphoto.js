@@ -1,7 +1,8 @@
+import { callGemini } from './gemini.js';
 // Tạo ảnh "mặc thật" bằng AI tạo ảnh (Gemini / ChatGPT).
 // Cách 1 (miễn phí): app chuẩn bị sẵn ảnh người mẫu + ảnh các món đồ + câu lệnh, gửi sang app Gemini/ChatGPT của bạn.
 // Cách 2 (tuỳ chọn): có Gemini API key thì tạo ảnh ngay trong app.
-import { colorById, subtypeOf, CATEGORIES } from './data.js';
+import { colorById, subtypeOf, CATEGORIES, lengthOf } from './data.js';
 import { pieces, itemLabel } from './engine.js';
 import { loadImage } from './imaging.js';
 
@@ -11,18 +12,35 @@ export function outfitList(o) {
   return pieces(o).slice().sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
 }
 
-export function buildPrompt(o, { occasionName, weatherLabel, hasModel }) {
-  const list = outfitList(o);
-  const lines = list.map((it, i) => `${i + 1}. ${CATEGORIES[it.category].name}: ${itemLabel(it)} (${subtypeOf(it).name.toLowerCase()}, màu ${colorById(it.color).name.toLowerCase()})`);
+// Mô tả 1 món cho AI tạo ảnh: loại, màu, chất liệu, độ dài/chiều cao + câu cấm
+export function itemSpec(it) {
+  const L = lengthOf(it);
+  const parts = [`${itemLabel(it)} — ${en(it)}`];
+  if (it.material) parts.push(`material/fit: ${it.material}`);
+  if (L) parts.push(`LENGTH: ${L.en}`);
+  if (it.sizeNote) parts.push(`exact size: ${it.sizeNote}`);
+  return { text: parts.join('; '), neg: L?.neg ? `${itemLabel(it)}: ${L.neg}.` : '' };
+}
+
+// mode 'api': mỗi món là 1 ảnh riêng (Image 2, 3, …). mode 'collage': các món nằm trong 1 ảnh ghép đánh số.
+export function buildPrompt(o, { occasionName, weatherLabel, hasModel, mode = 'collage' }) {
+  const list = outfitList(o).filter(it => !(it.category === 'acc' && it.subtype === 'tights'));
+  const tights = pieces(o).find(it => it.subtype === 'tights');
+  const first = hasModel ? 2 : 1;
+  const ref = i => mode === 'api' ? `Image ${first + i}` : `Item #${i + 1} in the numbered collage`;
+  const specs = list.map(itemSpec);
+  const negs = specs.map(s => s.neg).filter(Boolean);
   return [
-    hasModel
-      ? 'Ảnh 1 là người mẫu (bạn gái tôi). Ảnh 2 là các món đồ đã đánh số.'
-      : 'Ảnh đính kèm là các món đồ đã đánh số.',
-    `Hãy tạo 1 ảnh chụp chân thực${hasModel ? ' người mẫu trong ảnh 1' : ' một cô gái châu Á'} đang mặc ĐÚNG các món đồ sau (giữ nguyên màu, chất liệu, hoạ tiết, kiểu dáng như trong ảnh):`,
-    ...lines,
-    'Cách mặc: áo khoác mặc ngoài cùng (nếu có), áo bên trong, giày đi dưới chân, túi đeo hoặc cầm tay, mũ đội trên đầu.',
-    hasModel ? 'Giữ nguyên khuôn mặt, kiểu tóc, dáng người và chiều cao của người mẫu. Không thay đổi gương mặt.' : '',
-    `Bối cảnh: ${occasionName ? occasionName.toLowerCase() : 'dạo phố'}${weatherLabel ? `, thời tiết ${weatherLabel}` : ''}. Ảnh toàn thân từ đầu đến chân, đứng tự nhiên, ánh sáng tự nhiên, khung dọc 3:4, phong cách ảnh street style.`,
+    hasModel ? 'Image 1 is the model (my girlfriend).' : '',
+    mode === 'collage' ? `The ${hasModel ? 'second' : ''} attached image is a collage of the clothing items, each with a pink number.` : '',
+    `Create ONE realistic full-body photo of ${hasModel ? 'the woman in Image 1' : 'a young Korean woman'} wearing EXACTLY these items, keeping each item's real color, material, pattern, SHAPE and LENGTH from its reference photo:`,
+    ...list.map((it, i) => `${i + 1}. ${ref(i)}: ${specs[i].text}`),
+    tights ? `- Under the skirt she wears ${en(tights)} (${itemLabel(tights)}).` : '',
+    negs.length ? 'STRICT SIZE RULES (very important, do not exaggerate lengths):\n' + negs.map(n => '- ' + n).join('\n') : '',
+    'Layering: outerwear on the outside (open or worn naturally), top inside, shoes on the feet, bag carried or worn on the shoulder.',
+    hasModel ? "Keep the model's exact face, hairstyle, body shape, height and proportions. Do not change her face." : '',
+    `Scene: ${occasionName ? occasionName.toLowerCase() : 'city street'}${weatherLabel ? `, weather ${weatherLabel}` : ''}. Head-to-toe visible (feet included), natural standing pose, natural daylight, Korean street-style photo, vertical 3:4.`,
+    '(Tiếng Việt: tạo 1 ảnh toàn thân chân thực mặc đúng các món trên, đúng màu, chất liệu và ĐÚNG ĐỘ DÀI từng món như mô tả.)',
   ].filter(Boolean).join('\n');
 }
 
@@ -65,34 +83,27 @@ export async function itemsCollage(o) {
 export async function prepare(o, profile, ctx) {
   const model = await modelImage(profile);
   const collage = await itemsCollage(o);
-  const prompt = buildPrompt(o, { ...ctx, hasModel: !!model });
+  const prompt = buildPrompt(o, { ...ctx, hasModel: !!model, mode: 'collage' });       // để gửi sang ChatGPT / app Gemini
+  const apiPrompt = buildPrompt(o, { ...ctx, hasModel: !!model, mode: 'api' });        // để gọi Gemini API
+  const itemImgs = [];
+  for (const it of outfitList(o).filter(it => !(it.category === 'acc' && it.subtype === 'tights'))) itemImgs.push(await square(it.image, 640));
   const files = [];
   if (model) files.push(new File([await toBlob(model)], 'nguoi-mau.jpg', { type: 'image/jpeg' }));
   files.push(new File([await toBlob(collage)], 'mon-do.jpg', { type: 'image/jpeg' }));
-  return { model, collage, prompt, files };
+  return { model, collage, prompt, apiPrompt, itemImgs, files };
 }
 
-// Tạo ảnh ngay trong app bằng Gemini API (cần key; model tạo ảnh có thể yêu cầu bật thanh toán tuỳ chính sách Google)
-export async function generateWithGemini(prep, key, model = 'gemini-2.5-flash-image') {
-  const parts = [{ text: prep.prompt }];
-  for (const c of [prep.model, prep.collage].filter(Boolean)) {
-    parts.push({ inline_data: { mime_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.9).split(',')[1] } });
-  }
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'] } }),
-  });
-  const txt = await r.text();
-  if (!r.ok) {
-    let msg = txt.slice(0, 200);
-    try { msg = JSON.parse(txt).error.message; } catch {}
-    if (r.status === 429) msg = 'Hết lượt miễn phí hoặc model này chưa có gói miễn phí. ' + msg;
-    throw new Error(msg);
-  }
-  const j = JSON.parse(txt);
+// Tạo ảnh ngay trong app bằng Gemini API: gửi ảnh người mẫu + TỪNG món đồ riêng (AI nhìn rõ kích thước hơn ảnh ghép)
+export async function generateWithGemini(prep, key, model = 'auto') {
+  const parts = [{ text: prep.apiPrompt || prep.prompt }];
+  if (prep.model) parts.push({ text: 'Image 1 (model):' }, { inline_data: { mime_type: 'image/jpeg', data: prep.model.toDataURL('image/jpeg', 0.9).split(',')[1] } });
+  const first = prep.model ? 2 : 1;
+  if (prep.itemImgs?.length) prep.itemImgs.forEach((d, i) => parts.push({ text: `Image ${first + i}:` }, { inline_data: { mime_type: 'image/jpeg', data: d.split(',')[1] } }));
+  else parts.push({ inline_data: { mime_type: 'image/jpeg', data: prep.collage.toDataURL('image/jpeg', 0.9).split(',')[1] } });
+  const { json: j } = await callGemini(key, 'image', model, { contents: [{ parts }], generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '3:4' } } });
   const img = j.candidates?.[0]?.content?.parts?.find(p => p.inline_data || p.inlineData);
   const d = img?.inline_data || img?.inlineData;
-  if (!d) throw new Error('AI không trả về ảnh. Thử lại hoặc dùng cách gửi sang app Gemini.');
+  if (!d) throw new Error('AI không trả về ảnh. Bấm tạo lại, hoặc gửi sang ChatGPT.');
   return `data:${d.mime_type || d.mimeType || 'image/png'};base64,${d.data}`;
 }
 

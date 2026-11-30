@@ -148,3 +148,41 @@ export const UNDERTONES = [
   { id: 'cool', name: 'Tông lạnh (gân tay xanh tím, hợp bạc)' },
   { id: 'neutral', name: 'Trung tính (khó nhìn ra)' },
 ];
+
+// ===== Độ dài / chiều cao từng món (để AI vẽ đúng kích thước) =====
+// vi: hiện trong app · en: đưa vào câu lệnh tạo ảnh · neg: câu "KHÔNG được vẽ…"
+export const LENGTHS = {
+  shoes: [
+    { id: 'low', vi: 'Giày thấp cổ', en: 'low-cut shoes, ankles visible', neg: '' },
+    { id: 'ankle', vi: 'Boots cổ ngắn (ngang mắt cá)', en: 'ankle boots: the shaft ends at the ankle bone', neg: 'NOT mid-calf boots, NOT knee-high boots' },
+    { id: 'midcalf', vi: 'Boots cao giữa bắp chân (~20–25 cm)', en: 'MID-CALF boots: the shaft is only about 20–25 cm tall, the top of the boot stops at the middle of the calf, roughly 15 cm BELOW the knee', neg: 'NOT knee-high boots. The knees and the upper part of the calves must be clearly visible ABOVE the boots' },
+    { id: 'belowknee', vi: 'Boots cao ngay dưới gối', en: 'tall boots ending just below the knee', neg: 'NOT over-the-knee boots' },
+    { id: 'overknee', vi: 'Boots cao qua gối', en: 'over-the-knee boots ending at the lower thigh', neg: '' },
+  ],
+  bottom: [
+    { id: 'mini', vi: 'Ngắn trên gối (mini)', en: 'short: hem ends at mid-thigh, well above the knee', neg: 'NOT knee-length' },
+    { id: 'knee', vi: 'Dài ngang gối', en: 'knee-length: hem ends at the knee', neg: '' },
+    { id: 'midi', vi: 'Qua gối, đến bắp chân (midi)', en: 'midi length: hem ends at mid-calf', neg: 'NOT a mini, NOT floor-length' },
+    { id: 'ankle', vi: 'Dài đến mắt cá', en: 'full length: hem ends at the ankle', neg: 'NOT cropped' },
+    { id: 'floor', vi: 'Dài chấm gót / chấm đất', en: 'extra long: hem covers the heel and touches the floor', neg: '' },
+  ],
+  dress: [
+    { id: 'mini', vi: 'Đầm ngắn trên gối', en: 'mini dress, hem at mid-thigh', neg: '' },
+    { id: 'knee', vi: 'Đầm ngang gối', en: 'knee-length dress', neg: '' },
+    { id: 'midi', vi: 'Đầm midi (bắp chân)', en: 'midi dress, hem at mid-calf', neg: '' },
+    { id: 'maxi', vi: 'Đầm dài chấm gót', en: 'maxi dress, hem at the ankles', neg: '' },
+  ],
+  top: [
+    { id: 'crop', vi: 'Croptop (trên rốn)', en: 'cropped: hem ends above the navel', neg: 'NOT covering the waistband' },
+    { id: 'waist', vi: 'Ngang cạp quần', en: 'regular length: hem ends at the waistband', neg: '' },
+    { id: 'hip', vi: 'Dài phủ mông', en: 'long: hem covers the hips', neg: '' },
+  ],
+  outer: [
+    { id: 'crop', vi: 'Áo khoác lửng (trên eo)', en: 'cropped jacket ending above the waist', neg: 'NOT hip-length' },
+    { id: 'waist', vi: 'Ngang hông', en: 'short jacket ending at the hips', neg: 'NOT a long coat' },
+    { id: 'thigh', vi: 'Dài giữa đùi', en: 'mid-thigh length', neg: '' },
+    { id: 'knee', vi: 'Dài đến gối', en: 'knee-length coat', neg: '' },
+    { id: 'long', vi: 'Dài qua gối', en: 'long coat ending below the knee', neg: '' },
+  ],
+};
+export const lengthOf = it => (LENGTHS[it.category] || []).find(l => l.id === it.len) || null;
