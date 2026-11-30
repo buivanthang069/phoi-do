@@ -29,16 +29,26 @@ export const laundryOf = it => it.laundry || 'clean';
 // Có được đưa vào phối đồ không
 export const isAvailable = it => !it.hidden && laundryOf(it) === 'clean' && it.condition !== 'fix';
 // Ghi nhận đã mặc. Trả về true nếu món chuyển sang "cần giặt".
+// Cả bộ vừa chọn đều vào "Đã mặc". Món chưa tới lúc giặt (giày, túi, áo khoác mới mặc 1-2 lần…)
+// sẽ tự về "Sẵn sàng" từ hôm sau (autoReady). Trả về true nếu món thật sự cần giặt.
+const dayOf = t => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 export function markWorn(it, now = Date.now()) {
   it.wears = (it.wears || 0) + 1;
   it.lastWorn = now;
+  it.laundry = 'dirty';
   const every = washEveryOf(it);
-  if (!every) return false;
-  it.sinceWash = (it.sinceWash || 0) + 1;
-  if (it.sinceWash >= every) { it.laundry = 'dirty'; return true; }
-  return false;
+  if (every) it.sinceWash = (it.sinceWash || 0) + 1;
+  const needWash = !!every && it.sinceWash >= every;
+  if (needWash) delete it.autoReady; else it.autoReady = dayOf(now);
+  return needWash;
 }
-export function markClean(it, now = Date.now()) { it.laundry = 'clean'; it.sinceWash = 0; it.lastWashed = now; }
+// Gọi khi mở app: món "Đã mặc" không cần giặt thì sang ngày mới tự về "Sẵn sàng". Trả về các món đã đổi.
+export function releaseWorn(items, now = Date.now()) {
+  const today = dayOf(now), changed = [];
+  for (const it of items) if (it.autoReady && it.autoReady !== today && laundryOf(it) === 'dirty') { it.laundry = 'clean'; delete it.autoReady; changed.push(it); }
+  return changed;
+}
+export function markClean(it, now = Date.now()) { it.laundry = 'clean'; it.sinceWash = 0; it.lastWashed = now; delete it.autoReady; }
 
 // Ghép bộ đồ từ danh sách id (dùng cho Gemini chọn đồ). Món thứ 2 cùng loại (VD: 2 áo khoác) vào "extra".
 export function fromIds(ids, items) {
@@ -88,6 +98,40 @@ export function colorPair(aId, bId) {
 
 function levelText(l) {
   return { hot: 'nóng', warm: 'ấm', cool: 'se lạnh', cold: 'lạnh' }[l];
+}
+
+// ===== Cặp đồ "cấm kỵ" (lệch chất liệu / phong cách) =====
+// Trả về [{pen: điểm trừ, t: lời giải thích}]. Dùng cho cả app tự chọn lẫn kiểm tra bộ Gemini chọn.
+const lname = p => (p?.name || '').toLowerCase();
+const isLegging = p => /legging/.test(lname(p));
+export const isSweatBottom = p => !!p && p.category === 'bottom' && !isLegging(p) && (p.subtype === 'jogger' || /nỉ|jogger|thể thao|jogging/.test(lname(p)));
+const isSportyTop = p => !!p && (p.subtype === 'hoodie' || (p.category === 'top' && /nỉ|hoodie/.test(lname(p))));
+const isCozyShoe = p => /lót lông|ugg|bông/.test(lname(p));
+const isDressyShoe = p => !!p && !isCozyShoe(p) && (['boots', 'heels', 'flats', 'loafer'].includes(p.subtype) || /da bóng|cao gót|mary jane/.test(lname(p)));
+const isTailored = p => !!p && p.category === 'outer' && (['coat', 'blazer'].includes(p.subtype) || /dạ|tweed|măng tô|trench|blazer|vest/.test(lname(p)));
+const isDressyBag = p => !!p && p.category === 'bag' && (['handbag', 'clutch'].includes(p.subtype) || /túi da/.test(lname(p)));
+const isFormalBottom = p => !!p && p.category === 'bottom' && (['slacks', 'midiskirt'].includes(p.subtype) || /tweed|ống loe/.test(lname(p)));
+
+export function styleClashes(o) {
+  const ps = pieces(o), out = [];
+  const bottoms = ps.filter(p => p.category === 'bottom'), outers = ps.filter(p => p.category === 'outer');
+  const shoes = o.shoes;
+  const sweat = bottoms.find(isSweatBottom);
+  if (sweat) {
+    if (isDressyShoe(shoes)) out.push({ pen: 40, t: `${cap(label(sweat))} là quần nỉ/thể thao, không đi với ${label(shoes).toLowerCase()}. Quần nỉ chỉ hợp sneaker (hoặc giày lót lông).` });
+    const tail = outers.find(isTailored);
+    if (tail) out.push({ pen: 25, t: `${cap(label(tail))} là áo khoác đứng dáng, lịch sự, không hợp quần nỉ. Quần nỉ nên khoác áo phao, áo lông cừu, hoodie khoá kéo hoặc áo gió.` });
+    const bag = isDressyBag(o.bag) ? o.bag : null;
+    if (bag) out.push({ pen: 12, t: `Túi xách da lịch sự không hợp quần nỉ, nên đổi sang balo hoặc túi vải.` });
+  }
+  if (isSportyTop(o.top) && (isFormalBottom(o.bottom) || ['heels', 'loafer'].includes(shoes?.subtype)))
+    out.push({ pen: 25, t: 'Áo nỉ/hoodie thể thao không đi với quần tây, váy dài lịch sự hay giày cao gót.' });
+  if (shoes?.subtype === 'heels' && bottoms.some(b => b.subtype === 'jogger')) out.push({ pen: 30, t: 'Giày cao gót không đi với quần thể thao.' });
+  const leg = bottoms.find(isLegging);
+  if (leg) out.push({ pen: 25, t: `${cap(label(leg))} nên mặc lót trong váy hoặc đi tập, mặc thay quần ra đường đi học sẽ trông như đồ ngủ.` });
+  const ref = o.bottom || o.dress;
+  if (shoes && ref && !sweat && Math.abs(fOf(shoes) - fOf(ref)) >= 3) out.push({ pen: 12, t: `${cap(label(shoes))} và ${label(ref).toLowerCase()} chênh nhau quá nhiều về độ trang trọng.` });
+  return out;
 }
 
 // ===== Chấm điểm 1 bộ đồ và viết lời giải thích =====
@@ -190,7 +234,7 @@ export function evaluate(o, ctx) {
     else why.push({ k: 'weather', t: `Trời ${cl.temp}°C lạnh: mặc nhiều lớp (layering) giúp ấm mà vẫn có dáng.` });
     if (o.bottom && ['shorts', 'miniskirt', 'pleated'].includes(o.bottom.subtype)) { wScore -= 0.3; tips.push('Váy/quần ngắn ngày lạnh nên mặc thêm quần tất.'); }
     if (o.dress) { wScore -= 0.2; tips.push('Mặc đầm ngày lạnh nhớ thêm quần tất và boots.'); }
-    if (o.shoes?.subtype === 'boots') why.push({ k: 'weather', t: 'Boots giữ ấm chân và hợp với đồ mùa lạnh.' });
+    if (o.shoes?.subtype === 'boots' && !pieces(o).some(isSweatBottom)) why.push({ k: 'weather', t: 'Boots giữ ấm chân và hợp với đồ mùa lạnh.' });
     if (o.shoes?.subtype === 'sandal') wScore -= 0.4;
   }
   if (cl.rain >= 50) {
@@ -260,6 +304,13 @@ export function evaluate(o, ctx) {
   }
   score += clamp(bScore) * 8;
 
+  // ---- 6. ĂN KHỚP CHẤT LIỆU / PHONG CÁCH (trừ thẳng) ----
+  const clashes = styleClashes(o);
+  for (const c of clashes) { score -= c.pen; tips.unshift('❌ ' + c.t); }
+  if (!clashes.length && pieces(o).some(isSweatBottom) && o.shoes?.subtype === 'sneaker') why.push({ k: 'style', t: 'Quần nỉ đi sneaker: chuẩn kiểu "athleisure" thoải mái mà vẫn gọn gàng khi ra đường.' });
+  // điểm tối đa thực tế: bộ không có lỗi gì mới vượt 90
+  if (clashes.length) score = Math.min(score, 55);
+
   // ---- Đa dạng: hạn chế mặc lại đồ vừa mặc ----
   if (ctx.used) {
     let pen = 0;
@@ -272,7 +323,9 @@ export function evaluate(o, ctx) {
   }
   if (ctx.recent && ctx.recent.has(outfitKey(o))) score -= 15;
 
-  return { score: Math.round(Math.max(0, Math.min(100, score))), why: dedupe(why), tips: [...new Set(tips)].slice(0, 4) };
+  // Nén thang điểm: trên 60 tăng chậm lại, 90+ chỉ dành cho bộ thật sự chuẩn
+  if (score > 60) score = 60 + (score - 60) * 0.7;
+  return { score: Math.round(Math.max(0, Math.min(100, score))), why: dedupe(why), tips: [...new Set(tips)].slice(0, 4), clashes };
 }
 
 const clamp = x => Math.max(0, Math.min(1, x));

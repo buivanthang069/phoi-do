@@ -59,3 +59,11 @@ Mẹo: nếu dán Gemini key (miễn phí) trước khi thêm hàng loạt, app 
 - Bộ lọc mới: Cần giặt, Đang giặt, Cũ/cần sửa, Tạm cất. Có thể sắp xếp theo ngày nhập, mặc nhiều nhất, lâu chưa mặc.
 - Khi sửa một món: chỉnh giặt giũ, mặc bao nhiêu lần thì giặt, tình trạng (Tốt / Cũ / Cần sửa), ngày nhập vào tủ, ghi chú.
 - Nút **Quay lại** của điện thoại giờ đóng bảng đang mở hoặc về tab trước, không văng ra trang đầu nữa.
+
+## Bản 30/11 (chiều)
+- Luật "cấm kỵ": quần nỉ/jogger không đi boots, giày da, giày búp bê, cao gót; không khoác măng tô/áo dạ/tweed/blazer; không đi túi da. Legging không mặc thay quần ra đường. Bộ phạm luật bị trừ mạnh điểm (tối đa 55) và hiện ❌ lý do. Gemini cũng được dặn các luật này; bộ Gemini chọn mà phạm luật sẽ bị app bỏ.
+- Thang điểm nén lại: bộ tốt khoảng 80–88, 90+ hiếm.
+- "Boots da đen cổ cao" tự đổi tên thành "Boots da đen cao bắp chân".
+- Nút **📋 Tình trạng đồ** (tab Phối đồ và tab Tủ đồ): 3 nhóm Sẵn sàng / Đã mặc / Đang giặt, đổi từng món hoặc cả loạt.
+- Thoát ra dùng app khác rồi quay lại: app mở lại đúng tab, vị trí cuộn và các bộ đang xem (trong cùng ngày).
+- Bấm **Chọn bộ này**: cả bộ vào **Đã mặc**. Giày, túi và đồ chưa tới lúc giặt tự về Sẵn sàng từ hôm sau; áo/đầm/quần tất ở lại Đã mặc tới khi giặt. Chọn nhầm thì bấm **↩️ Bỏ chọn**; chọn bộ khác thì bộ trước tự được trả lại.

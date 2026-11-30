@@ -1,7 +1,7 @@
 import { CATEGORIES, SUBTYPES, COLORS, OCCASIONS, STYLES, BODY_SHAPES, UNDERTONES, colorById, subtypeOf, occById } from './data.js';
 import { db, uid } from './db.js';
 import { searchCity, forecast, climate } from './weather.js';
-import { generate, evaluate, planWeek, slim, hydrate, shoppingSuggestions, pieces, itemLabel, fOf, wOf, outfitKey, fromIds, isAvailable, laundryOf, washEveryOf, defaultWashEvery, markWorn, markClean } from './engine.js';
+import { generate, evaluate, planWeek, slim, hydrate, shoppingSuggestions, pieces, itemLabel, fOf, wOf, outfitKey, fromIds, styleClashes, isAvailable, laundryOf, washEveryOf, defaultWashEvery, markWorn, markClean, releaseWorn } from './engine.js';
 import { fileToImage, toCanvas, canvasToData, removeBackgroundAI, removeBackgroundSimple, dominantColor, placeholderSVG, loadImage, trim } from './imaging.js';
 import { renderTryOn, SKINS, HAIRS } from './avatar.js';
 import { aiTag, dailyAdvice, geminiPick } from './ai.js';
@@ -39,6 +39,8 @@ const main = () => $('#main');
 async function init() {
   S.items = (await db.allItems()) || [];
   S.items.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  for (const it of releaseWorn(S.items)) db.putItem(it); // giày, túi… mặc hôm qua thì hôm nay sẵn sàng lại
+  for (const it of S.items) if (it.name === 'Boots da đen cổ cao') { it.name = 'Boots da đen cao bắp chân'; db.putItem(it); } // sửa tên theo thực tế
   S.profile = { ...DEFAULT_PROFILE, ...((await db.get('profile')) || {}) };
   S.settings = { ...DEFAULT_SETTINGS, ...((await db.get('settings')) || {}) };
   S.plan = (await db.get('plan')) || null;
@@ -46,9 +48,15 @@ async function init() {
   try { for (const l of (await db.allLooks()) || []) S.looks[l.key] = l; } catch {}
   S.advice = (await db.get('advice')) || null;
   S.occ = defaultOcc(new Date());
+  const ui = restoreUI();
   bindNav();
   render();
+  if (ui?.y) requestAnimationFrame(() => window.scrollTo(0, ui.y));
+  if (ui?.status) openStatus(ui.status);
   loadWeather();
+  // điện thoại hay "đóng ngầm" app khi chuyển sang ứng dụng khác: lưu lại để mở lại đúng chỗ cũ
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveUI(); });
+  window.addEventListener('pagehide', saveUI);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
@@ -63,6 +71,34 @@ async function loadWeather() {
     if (S.settings.weekendLocation) S.fcWeekend = await forecast(S.settings.weekendLocation);
   } catch (e) { S.fc = []; S.weatherErr = true; }
   if (['outfit', 'week'].includes(S.tab)) { const y = window.scrollY; render(); window.scrollTo(0, y); }
+}
+
+// ===== Ghi nhớ màn hình đang xem (để quay lại app không bị về trang đầu) =====
+const UI_KEY = 'phoido-ui';
+function saveUI() {
+  try {
+    const r = S.results;
+    const results = r ? { source: r.source, note: r.note, seen: r.seen, shop: r.shop,
+      list: r.list.map(o => ({ ...slim(o), key: o.key, score: o.score, why: o.why, tips: o.tips, ai: o.ai, name: o.name })) } : null;
+    const status = document.querySelector('.sheet[data-kind=status]') ? statusTab : null;
+    localStorage.setItem(UI_KEY, JSON.stringify({ t: Date.now(), day: ymd(new Date()), tab: S.tab, y: Math.round(window.scrollY), occ: S.occ, dayOffset: S.dayOffset,
+      anchorId: S.anchorId, lastWear: S.lastWear, closetFilter: S.closetFilter, closetSort: S.closetSort, results, status }));
+  } catch (e) { console.warn(e); }
+}
+function restoreUI() {
+  let u; try { u = JSON.parse(localStorage.getItem(UI_KEY) || 'null'); } catch { u = null; }
+  if (!u || Date.now() - u.t > 12 * 3600e3) return null; // để quá 12 tiếng thì mở lại từ đầu
+  if (['outfit', 'week', 'closet', 'tryon', 'me'].includes(u.tab) && !location.hash) location.replace('#' + u.tab);
+  S.closetFilter = u.closetFilter || 'all'; S.closetSort = u.closetSort;
+  if (u.day === ymd(new Date())) { // cùng ngày mới giữ lựa chọn và bộ đồ đang xem
+    S.lastWear = u.lastWear || null;
+    S.occ = u.occ || S.occ; S.dayOffset = u.dayOffset || 0; S.anchorId = u.anchorId || null;
+    if (u.results) {
+      const list = u.results.list.map(x => { const o = hydrate(x, S.items); return o ? { ...o, key: x.key, score: x.score, why: x.why, tips: x.tips, ai: x.ai, name: x.name } : null; }).filter(Boolean);
+      if (list.length) S.results = { ...u.results, list };
+    }
+  }
+  return u;
 }
 
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -249,6 +285,7 @@ function viewOutfit() {
     ${S.settings.aiKey ? `<h3>Ai chọn đồ?</h3>
     <div class="chips"><button class="chip ${useAI() ? 'on' : ''}" data-act="pick-mode" data-v="ai">🤖 Gemini (stylist)</button><button class="chip ${!useAI() ? 'on' : ''}" data-act="pick-mode" data-v="rule">📐 App tự chọn (không cần mạng)</button></div>`
       : `<p class="muted small">💡 Muốn đồ phối đẹp hơn? Dán Gemini API key ở tab <b>Tôi</b> để Gemini chọn đồ như stylist.</p>`}
+    <button class="link" data-act="status-open">📋 Tình trạng đồ: ${S.items.filter(isAvailable).length} sẵn sàng · ${S.items.filter(i => laundryOf(i) === 'dirty').length} đã mặc · ${S.items.filter(i => laundryOf(i) === 'washing').length} đang giặt</button>
     <button class="btn primary wide big" data-act="go" ${S.loading ? 'disabled' : ''}>${S.loading ? '⏳ Gemini đang chọn đồ…' : '✨ Phối đồ cho mình'}</button>
   </section>
   <div id="results">${S.loading ? '<div class="card"><p>⏳ Stylist Gemini đang xem tủ đồ và thời tiết… (khoảng 5–15 giây)</p></div>' : S.results ? adviceBlock() + resultsHtml() : ''}</div>`}`;
@@ -302,6 +339,7 @@ async function runOutfit(more = false) {
       if (!o) continue;
       const key = outfitKey(o);
       if (keys.has(key)) continue;
+      if (styleClashes(o).some(c => c.pen >= 25)) { console.warn('Bỏ bộ Gemini lệch phong cách', r); continue; }
       keys.add(key);
       list.push({ ...o, key, ai: true, name: r.name || '', score: null,
         why: (r.why || []).filter(Boolean).map(t => ({ k: 'ai', t: String(t) })),
@@ -325,7 +363,7 @@ function resultsHtml() {
   ${list.map((o, i) => outfitCard(o, { actions: `<div class="row">
       <button class="btn" data-act="tryon-res" data-i="${i}">🧍 Mặc thử</button>
       <button class="btn" data-act="real-res" data-i="${i}">✨ Ảnh thật</button>
-      <button class="btn primary" data-act="wear-res" data-i="${i}">✅ Chọn bộ này</button></div>` })).join('')}
+      ${S.lastWear?.key === o.key ? `<button class="btn" data-act="wear-undo">↩️ Bỏ chọn</button>` : `<button class="btn primary" data-act="wear-res" data-i="${i}">✅ Chọn bộ này</button>`}</div>` })).join('')}
   ${src === 'ai' ? `<button class="btn wide" data-act="ai-more">🔄 Gemini gợi ý bộ khác</button>` : ''}
   ${shop.length ? `<div class="card shop"><h3>🛍️ Muốn phối món này đẹp hơn, nên có thêm:</h3>${shop.map(shopItem).join('')}</div>` : ''}`;
 }
@@ -422,11 +460,11 @@ function swapDay(i, newOcc) {
 }
 
 // ================= TAB: TỦ ĐỒ =================
-const LAUNDRY = { clean: '✨ Sạch', dirty: '🧺 Cần giặt', washing: '🫧 Đang giặt' };
+const LAUNDRY = { clean: '✨ Sẵn sàng (sạch, trong tủ)', dirty: '👕 Đã mặc, chưa giặt', washing: '🫧 Đang giặt' };
 const CONDITION = { good: '👍 Tốt', old: '🕰️ Cũ, sắp thanh lý', fix: '🪡 Hỏng, cần sửa' };
 const dmy = t => { const d = new Date(t); return `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`; };
 const STATUS_FILTER = {
-  dirty: i => laundryOf(i) === 'dirty', washing: i => laundryOf(i) === 'washing',
+  ready: i => isAvailable(i), dirty: i => laundryOf(i) === 'dirty', washing: i => laundryOf(i) === 'washing',
   fix: i => i.condition === 'fix' || i.condition === 'old', stored: i => !!i.hidden,
 };
 const CLOSET_SORT = {
@@ -436,7 +474,7 @@ const CLOSET_SORT = {
   idle: (a, b) => (a.lastWorn || 0) - (b.lastWorn || 0),
 };
 function itemBadge(it) {
-  if (laundryOf(it) === 'dirty') return '<em class="b-dirty">Cần giặt</em>';
+  if (laundryOf(it) === 'dirty') return '<em class="b-dirty">Đã mặc</em>';
   if (laundryOf(it) === 'washing') return '<em class="b-wash">Đang giặt</em>';
   if (it.condition === 'fix') return '<em class="b-fix">Cần sửa</em>';
   if (it.hidden) return '<em>Tạm cất</em>';
@@ -444,25 +482,50 @@ function itemBadge(it) {
   return '';
 }
 function laundryCard() {
-  const dirty = S.items.filter(STATUS_FILTER.dirty), washing = S.items.filter(STATUS_FILTER.washing);
-  if (!dirty.length && !washing.length) return `<section class="card laundry"><h3>🧺 Giặt giũ</h3><p class="muted small">Tất cả đồ đang sạch. Khi bấm "Chọn bộ này", áo, quần, váy đã mặc sẽ tự vào giỏ Cần giặt.</p></section>`;
-  return `<section class="card laundry"><h3>🧺 Giặt giũ</h3>
-    <p><b>${dirty.length}</b> món cần giặt · <b>${washing.length}</b> món đang giặt</p>
-    <div class="row wrap">
-      ${dirty.length ? `<button class="btn sm" data-act="wash-all">🫧 Cho hết vào giặt</button>` : ''}
-      ${dirty.length || washing.length ? `<button class="btn sm primary" data-act="clean-all">✨ Giặt xong hết, cất vào tủ</button>` : ''}
-      <button class="btn sm ghost" data-act="laundry-open">Xem từng món</button>
-    </div></section>`;
+  const n = k => S.items.filter(STATUS_FILTER[k]).length;
+  return `<button class="card status-card" data-act="status-open">
+    <h3>📋 Tình trạng đồ</h3>
+    <div class="st-row"><span><b>${n('ready')}</b>✨ Sẵn sàng</span><span><b>${n('dirty')}</b>👕 Đã mặc</span><span><b>${n('washing')}</b>🫧 Đang giặt</span></div>
+    <small class="muted">Bấm để xem và đổi tình trạng từng món</small></button>`;
 }
-function laundrySheet() {
-  const row = it => `<div class="l-row"><img src="${it.image}" alt=""><div class="grow"><b>${esc(itemLabel(it))}</b><br><span class="small muted">${LAUNDRY[laundryOf(it)]}${it.lastWorn ? ` · mặc ${dmy(it.lastWorn)}` : ''}</span></div>
-    ${laundryOf(it) === 'dirty' ? `<button class="btn sm" data-act="l-set" data-id="${it.id}" data-v="washing">🫧 Giặt</button>` : ''}
-    <button class="btn sm" data-act="l-set" data-id="${it.id}" data-v="clean">✨ Sạch</button></div>`;
-  const dirty = S.items.filter(STATUS_FILTER.dirty), washing = S.items.filter(STATUS_FILTER.washing);
-  return `<h2>🧺 Giỏ đồ giặt</h2>
-    ${dirty.length ? `<h3>Cần giặt (${dirty.length})</h3>${dirty.map(row).join('')}` : ''}
-    ${washing.length ? `<h3>Đang giặt (${washing.length})</h3>${washing.map(row).join('')}` : ''}
-    ${!dirty.length && !washing.length ? '<p class="muted">Không còn món nào. Tủ đồ sạch tinh tươm ✨</p>' : ''}`;
+let statusTab = 'dirty';
+function statusSheet() {
+  const tabs = [['ready', '✨ Sẵn sàng'], ['dirty', '👕 Đã mặc'], ['washing', '🫧 Đang giặt']];
+  const list = S.items.filter(STATUS_FILTER[statusTab]).sort(CLOSET_SORT[statusTab === 'ready' ? 'idle' : 'new']);
+  const btns = it => {
+    const l = laundryOf(it), b = [];
+    if (l !== 'clean') b.push(`<button class="btn sm" data-act="l-set" data-id="${it.id}" data-v="clean">✨ Sạch</button>`);
+    if (l === 'dirty') b.push(`<button class="btn sm" data-act="l-set" data-id="${it.id}" data-v="washing">🫧 Giặt</button>`);
+    if (l === 'clean') b.push(`<button class="btn sm" data-act="l-set" data-id="${it.id}" data-v="dirty">👕 Đã mặc</button>`);
+    return b.join('');
+  };
+  const row = it => `<div class="l-row"><img src="${it.image}" alt=""><div class="grow"><b>${esc(itemLabel(it))}</b><br><span class="small muted">${statusTab === 'ready' ? (it.wears ? `Mặc ${it.wears} lần · lần cuối ${dmy(it.lastWorn)}` : 'Chưa mặc lần nào') : it.lastWorn ? `Mặc ngày ${dmy(it.lastWorn)}` : ''}</span></div>${btns(it)}</div>`;
+  const bulk = statusTab === 'dirty' && list.length ? `<div class="row wrap"><button class="btn sm" data-act="wash-all">🫧 Cho hết vào giặt</button><button class="btn sm primary" data-act="clean-all">✨ Sạch hết</button></div>`
+    : statusTab === 'washing' && list.length ? `<div class="row wrap"><button class="btn sm primary" data-act="clean-all">✨ Giặt xong hết, cất vào tủ</button></div>` : '';
+  return `<h2>📋 Tình trạng đồ</h2>
+    <div class="chips">${tabs.map(([k, t]) => `<button class="chip ${statusTab === k ? 'on' : ''}" data-act="status-tab" data-v="${k}">${t} ${S.items.filter(STATUS_FILTER[k]).length}</button>`).join('')}</div>
+    <p class="muted small">${{ ready: 'Đồ sạch trong tủ, app chỉ phối từ nhóm này. Món lâu chưa mặc xếp lên đầu.', dirty: 'Đồ đã mặc, chưa giặt. App sẽ không gợi ý các món này.', washing: 'Đồ đang giặt. Giặt xong bấm Sạch để quay lại tủ.' }[statusTab]}</p>
+    ${bulk}
+    ${list.length ? list.map(row).join('') : '<p class="muted pad">Không có món nào.</p>'}`;
+}
+function refreshStatusSheet() {
+  const sh = document.querySelector('.sheet-wrap:last-of-type .sheet');
+  if (sh && sh.dataset.kind === 'status') sh.innerHTML = '<button class="sheet-x" data-act="close-sheet" aria-label="Đóng">✕</button>' + statusSheet();
+}
+function openStatus(tab) {
+  if (tab) statusTab = tab;
+  sheet(statusSheet(), el => { el.querySelector('.sheet').dataset.kind = 'status'; });
+}
+function undoWear() {
+  const w = S.lastWear; if (!w) return;
+  for (const sn of w.snaps) {
+    const it = S.items.find(i => i.id === sn.id); if (!it) continue;
+    for (const [k, val] of Object.entries(sn.f)) { if (val === undefined) delete it[k]; else it[k] = val; }
+    db.putItem(it);
+  }
+  const hi = S.history.map(h => h.key).lastIndexOf(w.key);
+  if (hi >= 0) { S.history.splice(hi, 1); db.set('history', S.history); }
+  S.lastWear = null;
 }
 function setLaundry(it, v) {
   if (v === 'clean') markClean(it); else it.laundry = v;
@@ -488,7 +551,7 @@ function viewCloset() {
     ${Object.entries(CATEGORIES).map(([k, c]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="cfilter" data-v="${k}">${c.icon} ${c.name} ${counts[k]}</button>`).join('')}
   </div>
   <div class="chips scroll">
-    ${[['dirty', '🧺 Cần giặt'], ['washing', '🫧 Đang giặt'], ['fix', '🪡 Cũ / cần sửa'], ['stored', '📦 Tạm cất']].map(([k, t]) => `<button class="chip sm ${f === k ? 'on' : ''}" data-act="cfilter" data-v="${k}">${t} ${nSt(k)}</button>`).join('')}
+    ${[['ready', '✨ Sẵn sàng'], ['dirty', '👕 Đã mặc'], ['washing', '🫧 Đang giặt'], ['fix', '🪡 Cũ / cần sửa'], ['stored', '📦 Tạm cất']].map(([k, t]) => `<button class="chip sm ${f === k ? 'on' : ''}" data-act="cfilter" data-v="${k}">${t} ${nSt(k)}</button>`).join('')}
   </div>
   <label class="field inline">Sắp xếp
     <select id="c-sort">${[['new', 'Mới nhập trước'], ['old', 'Nhập lâu nhất trước'], ['most', 'Mặc nhiều nhất'], ['idle', 'Lâu chưa mặc']].map(([k, t]) => `<option value="${k}" ${(S.closetSort || 'new') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -936,12 +999,16 @@ async function onClick(e) {
     case 'tryon-res': { const o = S.results.list[+b.dataset.i]; S.tryon = pickSlots(o); goTab('tryon', { top: true }); break; }
     case 'wear-res': {
       const o = S.results.list[+b.dataset.i];
-      const ids = pieces(o).map(p => p.id);
+      if (S.lastWear) undoWear(); // đổi ý chọn bộ khác: trả bộ trước về như cũ
+      const ps = pieces(o), ids = ps.map(p => p.id);
+      S.lastWear = { key: o.key, snaps: ps.map(p => ({ id: p.id, f: { wears: p.wears, lastWorn: p.lastWorn, laundry: p.laundry, sinceWash: p.sinceWash, autoReady: p.autoReady } })) };
       S.history.push({ t: Date.now(), key: o.key, ids }); S.history = S.history.slice(-60); db.set('history', S.history);
-      let dirty = 0;
-      for (const p of pieces(o)) { if (markWorn(p)) dirty++; db.putItem(p); }
-      toast(dirty ? `Đã chọn! Hôm nay xinh nha 💖 ${dirty} món chuyển sang 🧺 Cần giặt, mai app sẽ không chọn lại.` : 'Đã chọn! Hôm nay xinh nha 💖', 4500); break;
+      let wash = 0;
+      for (const p of ps) { if (markWorn(p)) wash++; db.putItem(p); }
+      render();
+      toast(`Đã chọn! Hôm nay xinh nha 💖 Cả ${ps.length} món đã vào 👕 Đã mặc.${ps.length - wash ? ` Giày, túi và đồ chưa cần giặt sẽ tự về Sẵn sàng từ mai.` : ''} Bấm "Bỏ chọn" nếu chọn nhầm.`, 5500); break;
     }
+    case 'wear-undo': undoWear(); render(); toast('Đã bỏ chọn, các món trở lại như cũ'); break;
     case 'pick-city': cityPicker(b.dataset.target); break;
     case 'city-search': {
       const q = $('#city-q').value.trim(); if (!q) break;
@@ -976,10 +1043,11 @@ async function onClick(e) {
       break;
     }
     case 'cfilter': S.closetFilter = v; render(); break;
-    case 'wash-all': S.items.filter(STATUS_FILTER.dirty).forEach(it => setLaundry(it, 'washing')); render(); toast('Đã cho vào máy giặt 🫧'); break;
-    case 'clean-all': { const l = S.items.filter(i => laundryOf(i) !== 'clean'); l.forEach(it => setLaundry(it, 'clean')); S.results = null; render(); toast(`${l.length} món đã sạch, sẵn sàng phối ✨`); break; }
-    case 'laundry-open': sheet(laundrySheet()); break;
-    case 'l-set': { const it = S.items.find(i => i.id === b.dataset.id); if (it) setLaundry(it, v); S.results = null; const sh = document.querySelector('.sheet-wrap:last-of-type .sheet'); if (sh) sh.innerHTML = '<button class="sheet-x" data-act="close-sheet" aria-label="Đóng">✕</button>' + laundrySheet(); render(); break; }
+    case 'wash-all': S.items.filter(STATUS_FILTER.dirty).forEach(it => setLaundry(it, 'washing')); refreshStatusSheet(); render(); toast('Đã cho vào máy giặt 🫧'); break;
+    case 'clean-all': { const l = S.items.filter(STATUS_FILTER[statusTab === 'washing' ? 'washing' : 'dirty']); l.forEach(it => setLaundry(it, 'clean')); S.results = null; refreshStatusSheet(); render(); toast(`${l.length} món đã sạch, sẵn sàng phối ✨`); break; }
+    case 'status-open': openStatus(); break;
+    case 'status-tab': statusTab = v; refreshStatusSheet(); break;
+    case 'l-set': { const it = S.items.find(i => i.id === b.dataset.id); if (it) setLaundry(it, v); S.results = null; refreshStatusSheet(); render(); break; }
     case 'edit-item': { const it = S.items.find(i => i.id === b.dataset.id); if (it) itemEditor({ ...it, styles: [...(it.styles || [])] }, false); break; }
     case 'reimg': {
       const input = document.createElement('input'); input.type = 'file'; input.accept = 'image/*';

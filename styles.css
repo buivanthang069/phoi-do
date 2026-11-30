@@ -187,3 +187,7 @@ pre.prompt { white-space: pre-wrap; font: .85rem/1.5 system-ui, -apple-system, "
 .l-row .grow { flex: 1; min-width: 0; }
 .field.inline { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
 .field.inline select { flex: 1; margin-top: 0; }
+.status-card { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
+.st-row { display: flex; gap: 8px; margin: 6px 0; }
+.st-row span { flex: 1; text-align: center; padding: 8px 4px; border-radius: 12px; background: var(--chip); font-size: .85rem; }
+.st-row b { display: block; font-size: 1.3rem; }
