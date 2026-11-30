@@ -45,3 +45,17 @@ Mẹo: nếu dán Gemini key (miễn phí) trước khi thêm hàng loạt, app 
 - Từ đó, mỗi khi app gợi ý lại bộ này (theo thời tiết, dịp) sẽ hiện luôn ảnh thật. Bộ chỉ khác giày/áo khoác vẫn hiện ảnh "gần giống".
 - Mỗi ảnh được nén còn khoảng 100–200KB, 50 ảnh chỉ khoảng 5–10MB, không làm nặng máy. Ảnh cũng nằm trong file Sao lưu.
 - Có Gemini API key thì có nút tạo ảnh ngay trong app. Tạo ảnh qua API có thể phải trả phí tuỳ chính sách Google, nên khuyên dùng cách miễn phí ở trên.
+
+## 🤖 Gemini chọn đồ (bản 30/11)
+- Dán Gemini API key ở tab **Tôi**. Ở tab **Phối đồ** sẽ hiện mục "Ai chọn đồ?": chọn **🤖 Gemini (stylist)** rồi bấm **Phối đồ cho mình**.
+- App chỉ gửi chữ (tên, loại, màu, kiểu của từng món) cùng thời tiết và dịp đi, không gửi ảnh. Mỗi lần hỏi tốn khoảng 0,5 xu đô (hoặc miễn phí nếu còn lượt miễn phí của Google).
+- Gemini lỗi, hết lượt hoặc mất mạng thì app tự quay về cách chọn cũ và ghi chú ⚠️.
+- Nút **🔄 Gemini gợi ý bộ khác** để xin thêm bộ mới, không lặp bộ cũ.
+- Lịch tuần vẫn dùng cách chọn cũ của app.
+
+## 🧺 Giặt giũ, tình trạng đồ, ngày nhập (bản 30/11)
+- Bấm **Chọn bộ này** thì áo, đầm và quần tất tự chuyển sang **Cần giặt** (quần/váy sau 2 lần mặc, áo khoác sau 5 lần; giày và túi không theo dõi). Đồ cần giặt, đang giặt, hỏng hoặc tạm cất sẽ không được đưa vào phối đồ, kể cả khi Gemini chọn.
+- Tab **Tủ đồ** có thẻ **Giặt giũ**: "Cho hết vào giặt", "Giặt xong hết", hoặc "Xem từng món".
+- Bộ lọc mới: Cần giặt, Đang giặt, Cũ/cần sửa, Tạm cất. Có thể sắp xếp theo ngày nhập, mặc nhiều nhất, lâu chưa mặc.
+- Khi sửa một món: chỉnh giặt giũ, mặc bao nhiêu lần thì giặt, tình trạng (Tốt / Cũ / Cần sửa), ngày nhập vào tủ, ghi chú.
+- Nút **Quay lại** của điện thoại giờ đóng bảng đang mở hoặc về tab trước, không văng ra trang đầu nữa.

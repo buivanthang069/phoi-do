@@ -10,7 +10,51 @@ const sname = it => subtypeOf(it).name.toLowerCase();
 const label = it => it.name || `${subtypeOf(it).name} ${cname(it.color)}`;
 
 export function pieces(o) {
-  return [o.top, o.bottom, o.dress, o.outer, o.shoes, o.bag, o.acc].filter(Boolean);
+  return [o.top, o.bottom, o.dress, o.outer, o.shoes, o.bag, o.acc, ...(o.extra || [])].filter(Boolean);
+}
+
+// ===== Giặt giũ & tình trạng đồ =====
+// laundry: 'clean' (sạch, sẵn sàng) | 'dirty' (đã mặc, cần giặt) | 'washing' (đang giặt)
+// condition: 'good' (tốt) | 'old' (cũ, sắp thanh lý) | 'fix' (hỏng, cần sửa)
+// washEvery: mặc bao nhiêu lần thì cần giặt (0 = không theo dõi, VD giày, túi)
+export function defaultWashEvery(it) {
+  if (it.category === 'top' || it.category === 'dress') return 1;
+  if (it.category === 'bottom') return 2;
+  if (it.category === 'outer') return 5;
+  if (it.category === 'acc') return it.subtype === 'tights' ? 1 : 0;
+  return 0; // giày, túi
+}
+export const washEveryOf = it => it.washEvery ?? defaultWashEvery(it);
+export const laundryOf = it => it.laundry || 'clean';
+// Có được đưa vào phối đồ không
+export const isAvailable = it => !it.hidden && laundryOf(it) === 'clean' && it.condition !== 'fix';
+// Ghi nhận đã mặc. Trả về true nếu món chuyển sang "cần giặt".
+export function markWorn(it, now = Date.now()) {
+  it.wears = (it.wears || 0) + 1;
+  it.lastWorn = now;
+  const every = washEveryOf(it);
+  if (!every) return false;
+  it.sinceWash = (it.sinceWash || 0) + 1;
+  if (it.sinceWash >= every) { it.laundry = 'dirty'; return true; }
+  return false;
+}
+export function markClean(it, now = Date.now()) { it.laundry = 'clean'; it.sinceWash = 0; it.lastWashed = now; }
+
+// Ghép bộ đồ từ danh sách id (dùng cho Gemini chọn đồ). Món thứ 2 cùng loại (VD: 2 áo khoác) vào "extra".
+export function fromIds(ids, items) {
+  const o = { extra: [] }, seen = new Set();
+  for (const id of ids || []) {
+    const it = items.find(i => i.id === id);
+    if (!it || seen.has(id)) continue;
+    seen.add(id);
+    if (!o[it.category]) o[it.category] = it; else o.extra.push(it);
+  }
+  if (o.dress && (o.top || o.bottom)) { // đầm + áo/quần: giữ đầm, áo quần coi như lớp thêm
+    for (const k of ['top', 'bottom']) if (o[k]) { o.extra.push(o[k]); delete o[k]; }
+  }
+  if (!o.extra.length) delete o.extra;
+  const ok = o.dress || (o.top && o.bottom);
+  return ok ? o : null;
 }
 export const outfitKey = o => pieces(o).map(p => p.id).sort().join('|');
 
@@ -240,7 +284,7 @@ function dedupe(arr) {
 
 // ===== Tạo danh sách gợi ý bộ đồ =====
 export function generate(items, ctx, limit = 6) {
-  const by = c => items.filter(i => i.category === c && !i.hidden);
+  const by = c => items.filter(i => i.category === c && isAvailable(i));
   const tops = by('top'), bottoms = by('bottom'), dresses = by('dress');
   let outers = by('outer'), shoes = by('shoes'), bags = by('bag');
   const anchor = ctx.anchorId ? items.find(i => i.id === ctx.anchorId) : null;
@@ -311,11 +355,12 @@ export function planWeek(items, days, profile) {
 }
 
 // lưu gọn: chỉ id
-export const slim = o => ({ ids: Object.fromEntries(['top', 'bottom', 'dress', 'outer', 'shoes', 'bag', 'acc'].filter(k => o[k]).map(k => [k, o[k].id])) });
+export const slim = o => ({ ids: Object.fromEntries(['top', 'bottom', 'dress', 'outer', 'shoes', 'bag', 'acc'].filter(k => o[k]).map(k => [k, o[k].id])), ...(o.extra?.length ? { extra: o.extra.map(x => x.id) } : {}) });
 export function hydrate(s, items) {
   if (!s) return null;
   const o = {};
   for (const [k, id] of Object.entries(s.ids || {})) { const it = items.find(i => i.id === id); if (it) o[k] = it; }
+  if (s.extra?.length) { const ex = s.extra.map(id => items.find(i => i.id === id)).filter(Boolean); if (ex.length) o.extra = ex; }
   if (!o.top && !o.dress) return null;
   return o;
 }

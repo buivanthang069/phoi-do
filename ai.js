@@ -1,5 +1,5 @@
 // TUỲ CHỌN: nhận diện đồ bằng Google Gemini (key miễn phí ở aistudio.google.com). App vẫn chạy đầy đủ khi không có key.
-import { SUBTYPES, COLORS, STYLES } from './data.js';
+import { SUBTYPES, COLORS, STYLES, CATEGORIES as CATS, subtypeOf as stOf, colorById as colOf, styleName as stName } from './data.js';
 
 export async function aiTag(dataUrl, key, model = 'gemini-2.5-flash') {
   const [meta, b64] = dataUrl.split(',');
@@ -42,4 +42,101 @@ export async function dailyAdvice(key, model, info) {
   const text = (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();
   if (!text) throw new Error('Gemini không trả lời');
   return text;
+}
+
+// ===== GEMINI CHỌN ĐỒ =====
+// Chỉ gửi CHỮ (id, tên, loại, màu, kiểu) của từng món, KHÔNG gửi ảnh -> rất rẻ (vài đồng mỗi lần).
+// Trả về [{ ids: [...], name, why: [...], tip }]. App tự kiểm tra id và ghép ảnh như cũ.
+
+const STYLIST_EXAMPLES = `VÍ DỤ BỘ ĐẸP (chỉ để học cách phối, KHÔNG phải tủ đồ thật):
+- Ngày lạnh nhẹ 10–15°C, tông kem/nâu ấm: trench coat be + cardigan len nâu mặc trong + áo cổ lọ trắng + quần suông kem + sneaker be + balo kem. Vì sao đẹp: cả bộ 1 tông ấm từ đậm tới nhạt, nhiều lớp mỏng chồng nhau vừa ấm vừa có chiều sâu, giày và túi lặp lại màu quần áo nên nhìn liền mạch.
+- Ngày lạnh 3–9°C, tông xanh than/xám: măng tô dạ xanh than + áo len xanh tím buộc eo + chân váy xếp ly xám + quần tất lót lông + boots đen + balo xám. Vì sao đẹp: tông lạnh đồng bộ, áo dài phủ chân váy ngắn tạo dáng chữ A cân đối, quần tất và boots giữ ấm chân khi mặc váy.
+- Ngày mát 16–21°C đi chơi: áo len cộc tay pastel + chân váy midi + giày búp bê + túi tote nhỏ, khoác cardigan mỏng. Vì sao đẹp: 1 màu nhấn nhẹ trên nền trung tính, phần dưới dài và thanh giúp dáng cao hơn.
+NGUYÊN TẮC: tối đa 3 nhóm màu trong 1 bộ; 1 món nổi bật, còn lại làm nền; giày/túi lặp lại 1 màu trong bộ; không mặc 2 món hoạ tiết cùng lúc; lạnh dưới 10°C phải có áo khoác dày (măng tô/phao/lông cừu) và giày kín (boots, giày lót lông, sneaker); mặc váy ngắn khi trời dưới 15°C thì thêm quần tất nếu tủ có; trời mưa tránh giày vải sáng màu và đồ da lộn nếu có lựa chọn khác; đi học ưu tiên balo hoặc tote; hẹn hò/dự tiệc nữ tính, thanh lịch hơn.`;
+
+function itemLine(it) {
+  const st = stOf(it);
+  return [it.id, CATS[it.category]?.name || it.category, st.name, colOf(it.color).name,
+    it.name || '', (it.styles || []).map(stName).join('/'),
+    `ấm ${it.warmth ?? st.w}/3`, `trang trọng ${it.formality ?? st.f}/5`].join(' | ');
+}
+
+export function buildPickPrompt({ items, weather, occasion, profile = {}, anchor, avoidIds = [], avoidOutfits = [], count = 3 }) {
+  const p = profile;
+  const me = [
+    p.height ? `cao ${p.height}cm` : '',
+    p.bodyShape ? `dáng người: ${p.bodyShape}` : '',
+    p.undertone ? `tông da: ${p.undertone}` : '',
+    p.styles?.length ? `thích phong cách: ${p.styles.map(stName).join(', ')}` : '',
+  ].filter(Boolean).join('; ');
+  return [
+    'Bạn là stylist thời trang nữ phong cách Hàn Quốc, gu tinh tế, nói tiếng Việt tự nhiên, xưng "mình" gọi "bạn".',
+    'Nhiệm vụ: chọn đồ CÓ TRONG TỦ bên dưới để phối thành những bộ thật đẹp, hợp thời tiết và dịp đi.',
+    `Thời tiết: ${weather}.`,
+    `Dịp đi: ${occasion}.`,
+    me ? `Người mặc: ${me}.` : '',
+    anchor ? `BẮT BUỘC mọi bộ phải có món id ${anchor.id} (${anchor.name || ''}).` : '',
+    avoidIds.length ? `Hạn chế dùng lại các món vừa mặc 1–2 ngày trước: ${avoidIds.join(', ')}.` : '',
+    avoidOutfits.length ? `Đừng lặp lại các bộ đã gợi ý: ${avoidOutfits.map(a => '[' + a.join(', ') + ']').join('; ')}.` : '',
+    '',
+    STYLIST_EXAMPLES,
+    '',
+    'TỦ ĐỒ (id | loại | kiểu | màu | tên | phong cách | độ ấm | độ trang trọng):',
+    ...items.map(itemLine),
+    '',
+    `Hãy chọn ${count} bộ KHÁC NHAU (khác áo chính hoặc khác quần/váy). Mỗi bộ gồm: (áo + quần/chân váy) hoặc 1 đầm; thêm giày; thêm túi và áo khoác nếu hợp; có thể mặc nhiều lớp (ví dụ 2 áo khoác trench + cardigan) và thêm phụ kiện (khăn, quần tất, mũ). Chỉ dùng đúng id có trong tủ.`,
+    'Trả về JSON đúng dạng: {"outfits":[{"ids":["id1","id2",...],"name":"tên bộ ngắn, dễ thương","why":["2–3 câu ngắn vì sao bộ này đẹp và hợp thời tiết"],"tip":"1 mẹo mặc (xắn tay, sơvin, buộc eo, đội mũ...)"}]}. Sắp xếp bộ đẹp nhất lên đầu.',
+  ].filter(s => s !== null && s !== undefined).join('\n');
+}
+
+const PICK_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    outfits: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          ids: { type: 'ARRAY', items: { type: 'STRING' } },
+          name: { type: 'STRING' },
+          why: { type: 'ARRAY', items: { type: 'STRING' } },
+          tip: { type: 'STRING' },
+        },
+        required: ['ids', 'why'],
+      },
+    },
+  },
+  required: ['outfits'],
+};
+
+export function parsePick(text) {
+  const clean = String(text || '').replace(/```json|```/g, '').trim();
+  let j;
+  try { j = JSON.parse(clean); } catch {
+    const m = clean.match(/\{[\s\S]*\}/); if (!m) throw new Error('Gemini trả lời không đúng dạng');
+    j = JSON.parse(m[0]);
+  }
+  const list = Array.isArray(j) ? j : j.outfits;
+  if (!Array.isArray(list)) throw new Error('Gemini trả lời không đúng dạng');
+  return list;
+}
+
+export async function geminiPick(key, model, info, fetchFn = fetch) {
+  const prompt = buildPickPrompt(info);
+  const r = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${model || 'gemini-2.5-flash'}:generateContent?key=${encodeURIComponent(key)}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.8, maxOutputTokens: 4096,
+        responseMimeType: 'application/json', responseSchema: PICK_SCHEMA,
+        thinkingConfig: { thinkingBudget: 1024 },
+      },
+    }),
+  });
+  if (!r.ok) throw new Error('Gemini lỗi ' + r.status + ': ' + (await r.text()).slice(0, 160));
+  const j = await r.json();
+  const text = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+  if (!text) throw new Error('Gemini không trả lời');
+  return parsePick(text);
 }
